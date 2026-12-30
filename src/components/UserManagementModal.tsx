@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   UserPlus,
@@ -16,10 +16,10 @@ import {
 } from 'lucide-react';
 import { UserAccount, UserRole } from '../types/auth';
 import {
-  getStoredUsers,
+  listUsers,
   registerNewUser,
-  updateStoredUser,
-  deleteStoredUser,
+  updateUser,
+  deleteUser,
 } from '../services/authService';
 
 interface UserManagementModalProps {
@@ -35,7 +35,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   currentUser,
   onUserListChange,
 }) => {
-  const [users, setUsers] = useState<UserAccount[]>(() => getStoredUsers());
+  const [users, setUsers] = useState<UserAccount[]>([]);
   const [activeTab, setActiveTab] = useState<'list' | 'create'>('list');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -52,21 +52,32 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editPasswordInput, setEditPasswordInput] = useState('');
 
-  if (!isOpen) return null;
-
-  const reloadUsers = () => {
-    const list = getStoredUsers();
+  const reloadUsers = async () => {
+    const { users: list, error } = await listUsers();
+    if (error) {
+      setFeedback({ type: 'error', message: error });
+      return;
+    }
     setUsers(list);
     if (onUserListChange) {
       onUserListChange();
     }
   };
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (isOpen) {
+      reloadUsers();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
 
-    const res = registerNewUser({
+    const res = await registerNewUser({
       name: newName,
       username: newUsername,
       password: newPassword,
@@ -95,11 +106,8 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     }
   };
 
-  const handleToggleActive = (user: UserAccount) => {
-    const res = updateStoredUser({
-      ...user,
-      active: !user.active,
-    });
+  const handleToggleActive = async (user: UserAccount) => {
+    const res = await updateUser(user.id, { active: !user.active });
 
     if (res.success) {
       reloadUsers();
@@ -123,8 +131,8 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     setFeedback(null);
   };
 
-  const handleSaveEdit = (user: UserAccount) => {
-    if (!editPasswordInput || editPasswordInput.trim().length < 8) {
+  const handleSaveEdit = async (user: UserAccount) => {
+    if (!editPasswordInput || editPasswordInput.length < 8) {
       setFeedback({
         type: 'error',
         message: 'A nova senha deve ter pelo menos 8 caracteres.',
@@ -132,12 +140,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       return;
     }
 
-    const updatedUser: UserAccount = {
-      ...user,
-      password: editPasswordInput.trim(),
-    };
-
-    const res = updateStoredUser(updatedUser);
+    const res = await updateUser(user.id, { password: editPasswordInput });
 
     if (res.success) {
       reloadUsers();
@@ -155,8 +158,8 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     }
   };
 
-  const handleDelete = (user: UserAccount) => {
-    const res = deleteStoredUser(user.id, currentUser.id);
+  const handleDelete = async (user: UserAccount) => {
+    const res = await deleteUser(user.id);
     if (res.success) {
       reloadUsers();
       setFeedback({
@@ -322,7 +325,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Mínimo 4 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 block">

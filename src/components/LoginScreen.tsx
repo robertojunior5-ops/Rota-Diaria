@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Lock,
   User,
@@ -11,7 +11,11 @@ import {
   Moon,
   Users,
 } from 'lucide-react';
-import { authenticateUser } from '../services/authService';
+import {
+  authenticateUser,
+  bootstrapAdmin,
+  getBootstrapStatus,
+} from '../services/authService';
 import { UserAccount } from '../types/auth';
 import { ThemeMode } from '../services/storageService';
 
@@ -32,21 +36,55 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Primeiro acesso: sem nenhuma conta no banco, esta tela cria o
+  // administrador. Depois disso o cadastro público fica fechado.
+  const [isBootstrap, setIsBootstrap] = useState(false);
+  const [checkingBootstrap, setCheckingBootstrap] = useState(true);
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    getBootstrapStatus().then((status) => {
+      if (cancelled) return;
+      setCheckingBootstrap(false);
+      if (status.registrationOpen) {
+        setIsBootstrap(true);
+      } else if (status.error) {
+        setErrorMessage(status.error);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (isBootstrap && password !== confirmPassword) {
+      setErrorMessage('A confirmação da senha não confere. Digite a mesma senha nos dois campos.');
+      return;
+    }
+
     setIsLoading(true);
+    const result = isBootstrap
+      ? await bootstrapAdmin({
+          name: fullName.trim(),
+          username: username.trim(),
+          email: email.trim() || undefined,
+          password,
+        })
+      : await authenticateUser(username, password);
+    setIsLoading(false);
 
-    setTimeout(() => {
-      const result = authenticateUser(username, password);
-      setIsLoading(false);
-
-      if (result.success && result.user) {
-        onLoginSuccess(result.user);
-      } else {
-        setErrorMessage(result.error || 'Credenciais inválidas.');
-      }
-    }, 250);
+    if (result.success && result.user) {
+      onLoginSuccess(result.user);
+    } else {
+      setErrorMessage(result.error || 'Credenciais inválidas.');
+    }
   };
 
   return (
@@ -104,10 +142,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-                Acesso ao Sistema
+                {isBootstrap ? 'Primeiro Acesso' : 'Acesso ao Sistema'}
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Entre com sua conta para gerenciar as rotas do dia
+                {isBootstrap
+                  ? 'Crie a conta do administrador para começar a usar o sistema'
+                  : 'Entre com sua conta para gerenciar as rotas do dia'}
               </p>
             </div>
 
@@ -121,6 +161,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             {/* Form */}
             <form onSubmit={handleSubmit} className="space-y-4">
+              {isBootstrap && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Nome Completo
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Ex: Roberto Ramos"
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Usuário ou Login
@@ -132,7 +194,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <input
                     type="text"
                     required
-                    autoFocus
+                    autoFocus={!isBootstrap}
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Ex: admin"
@@ -168,17 +230,53 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               </div>
 
+              {isBootstrap && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Confirmar Senha
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        <Lock className="w-4 h-4" />
+                      </div>
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repita a senha (mínimo 8 caracteres)"
+                        className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      E-mail (opcional)
+                    </label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Ex: voce@empresa.com.br"
+                      className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                    />
+                  </div>
+                </>
+              )}
+
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isLoading}
+                disabled={isLoading || checkingBootstrap}
                 className="w-full mt-2 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold text-sm shadow-md shadow-blue-600/20 transition-all cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
               >
                 {isLoading ? (
                   <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <>
-                    <span>Entrar no Sistema</span>
+                    <span>{isBootstrap ? 'Criar Administrador e Entrar' : 'Entrar no Sistema'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

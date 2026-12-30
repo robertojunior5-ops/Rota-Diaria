@@ -10,7 +10,15 @@ import { NewDayRouteModal } from './components/NewDayRouteModal';
 import { LoginScreen } from './components/LoginScreen';
 import { UserManagementModal } from './components/UserManagementModal';
 import { UserAccount } from './types/auth';
-import { getCurrentSession, logoutUser } from './services/authService';
+import { fetchCurrentUser, logoutUser } from './services/authService';
+import {
+  fetchServerState,
+  importLegacyDataToServer,
+  saveCrewToServer,
+  saveMissionsToServer,
+  saveVehiclesToServer,
+} from './services/dataService';
+import { ApiError } from './services/apiClient';
 import confetti from 'canvas-confetti';
 import {
   MissionStop,
@@ -38,14 +46,8 @@ import {
   hasStoredThemePreference,
   getStoredDate,
   setStoredDate,
-  getStoredVehicles,
-  saveStoredVehicles,
-  getStoredCrew,
-  saveStoredCrew,
-  getStoredMissions,
-  saveStoredMissions,
-  clearAllMissions,
-  resetToInitialData,
+  readLegacyLocalData,
+  LegacyLocalData,
 } from './services/storageService';
 
 export default function App() {
@@ -55,15 +57,10 @@ export default function App() {
 
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [date, setDate] = useState<string>(getStoredDate());
-  const [vehicles, setVehicles] = useState<Vehicle[]>(getStoredVehicles());
-  const [missions, setMissions] = useState<MissionStop[]>(getStoredMissions());
-  const [crew, setCrew] = useState<CrewMember[]>(() => {
-    const initialDate = getStoredDate();
-    const initialVehicles = getStoredVehicles();
-    const initialMissions = getStoredMissions();
-    const initialCrew = getStoredCrew();
-    return syncCrewAvailability(initialCrew, initialMissions, initialVehicles, initialDate);
-  });
+  // Dados operacionais vêm do banco (API); começam vazios até o login.
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [missions, setMissions] = useState<MissionStop[]>([]);
+  const [crew, setCrew] = useState<CrewMember[]>([]);
 
   const [activeView, setActiveView] = useState<'split' | 'table' | 'map'>('split');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
@@ -82,12 +79,15 @@ export default function App() {
   const [isOptimizerModalOpen, setIsOptimizerModalOpen] = useState(false);
   const [isNewDayModalOpen, setIsNewDayModalOpen] = useState(false);
 
-  // User Authentication & Session
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
-    const session = getCurrentSession();
-    return session?.user || null;
-  });
+  // User Authentication & Session (validada no servidor)
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [checkingSession, setCheckingSession] = useState<boolean>(true);
+  const [loadingData, setLoadingData] = useState<boolean>(false);
   const [isUserManagementOpen, setIsUserManagementOpen] = useState(false);
+
+  // Importação única dos dados antigos deste navegador (só com confirmação)
+  const [importOffer, setImportOffer] = useState<LegacyLocalData | null>(null);
+  const [importing, setImporting] = useState<boolean>(false);
 
   // Toast / notification feedback
   const [notification, setNotification] = useState<string | null>(null);
@@ -180,15 +180,89 @@ export default function App() {
     }, 4000);
   };
 
+  // Carrega veículos, equipe e missões do banco e, se o banco estiver vazio
+  // e este navegador tiver dados da versão antiga, oferece a importação.
+  const loadServerData = async (user: UserAccount) => {
+    setLoadingData(true);
+    try {
+      const state = await fetchServerState();
+      setVehicles(state.vehicles);
+      setMissions(state.missions);
+      setCrew(syncCrewAvailability(state.crew, state.missions, state.vehicles, date));
+      setHasUnsavedChanges(false);
+
+      const serverEmpty =
+        state.vehicles.length === 0 && state.crew.length === 0 && state.missions.length === 0;
+      if (serverEmpty && user.role === 'admin') {
+        const legacy = readLegacyLocalData();
+        if (legacy.vehicles.length > 0 || legacy.crew.length > 0 || legacy.missions.length > 0) {
+          setImportOffer(legacy);
+        }
+      } else {
+        setImportOffer(null);
+      }
+    } catch (err) {
+      showNotification(
+        err instanceof ApiError
+          ? err.message
+          : 'Erro ao carregar os dados do servidor. Tente recarregar a página.'
+      );
+    } finally {
+      setLoadingData(false);
+    }
+  };
+
+  // Sessão guardada: valida o token no servidor antes de abrir o sistema.
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser().then(async (user) => {
+      if (cancelled) return;
+      setCheckingSession(false);
+      if (user) {
+        setCurrentUser(user);
+        await loadServerData(user);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleLoginSuccess = (user: UserAccount) => {
     setCurrentUser(user);
     showNotification(`Bem-vindo ao sistema, ${user.name}!`);
+    loadServerData(user);
   };
 
   const handleLogout = () => {
     logoutUser();
     setCurrentUser(null);
+    setVehicles([]);
+    setCrew([]);
+    setMissions([]);
+    setImportOffer(null);
+    setHasUnsavedChanges(false);
     showNotification('Sessão encerrada com sucesso.');
+  };
+
+  const handleImportLegacyData = async () => {
+    if (!importOffer || !currentUser) return;
+    setImporting(true);
+    try {
+      const imported = await importLegacyDataToServer(importOffer);
+      setImportOffer(null);
+      showNotification(
+        `Dados importados para o banco: ${imported.vehicles} veículo(s), ${imported.crew} membro(s) de equipe e ${imported.missions} missão(ões).`
+      );
+      await loadServerData(currentUser);
+    } catch (err) {
+      showNotification(
+        err instanceof ApiError ? err.message : 'Erro ao importar os dados deste navegador.'
+      );
+    } finally {
+      setImporting(false);
+    }
   };
 
   // Sync date change & crew availability for the selected day
@@ -215,20 +289,25 @@ export default function App() {
       const previousAssignedIds = new Set(
         getActiveCrewAssignments(prevCrew, prevMissions, prevVehicles, targetDate).keys()
       );
-      const nextCrew = syncCrewAvailability(prevCrew, nextMissions, nextVehicles, targetDate, {
+      return syncCrewAvailability(prevCrew, nextMissions, nextVehicles, targetDate, {
         previousAssignedIds,
       });
-      if (nextCrew !== prevCrew) {
-        saveStoredCrew(nextCrew);
-      }
-      return nextCrew;
     });
   };
 
   // Explicit Save Route handler (Botão Salvar quando a rota do dia for alterada ou adicionada uma nova rota)
-  const handleSaveRouteChanges = () => {
-    saveStoredMissions(missions);
-    saveStoredCrew(crew);
+  const handleSaveRouteChanges = async () => {
+    try {
+      await saveMissionsToServer(missions);
+      await saveCrewToServer(crew);
+    } catch (err) {
+      showNotification(
+        err instanceof ApiError
+          ? `Não foi possível salvar no banco: ${err.message}`
+          : 'Não foi possível salvar no banco. Suas alterações continuam na tela; tente Salvar de novo.'
+      );
+      return;
+    }
     setStoredDate(date);
     setHasUnsavedChanges(false);
     const now = new Date();
@@ -265,17 +344,39 @@ export default function App() {
   });
 
   // Save vehicles (and re-sync driver availability if vehicle drivers changed)
-  const handleSaveVehicles = (newVehicles: Vehicle[]) => {
+  const handleSaveVehicles = async (newVehicles: Vehicle[]) => {
     const prevVehicles = vehicles;
     setVehicles(newVehicles);
-    saveStoredVehicles(newVehicles);
     applyCrewSync(missions, missions, date, newVehicles, prevVehicles);
+    try {
+      await saveVehiclesToServer(newVehicles);
+    } catch (err) {
+      showNotification(
+        err instanceof ApiError
+          ? `Não foi possível salvar os veículos no banco: ${err.message}`
+          : 'Não foi possível salvar os veículos no banco.'
+      );
+      if (currentUser) {
+        await loadServerData(currentUser);
+      }
+    }
   };
 
   // Save crew
-  const handleSaveCrew = (newCrew: CrewMember[]) => {
+  const handleSaveCrew = async (newCrew: CrewMember[]) => {
     setCrew(newCrew);
-    saveStoredCrew(newCrew);
+    try {
+      await saveCrewToServer(newCrew);
+    } catch (err) {
+      showNotification(
+        err instanceof ApiError
+          ? `Não foi possível salvar a equipe no banco: ${err.message}`
+          : 'Não foi possível salvar a equipe no banco.'
+      );
+      if (currentUser) {
+        await loadServerData(currentUser);
+      }
+    }
   };
 
   // Save single mission (create or edit) and update crew availability
@@ -367,14 +468,13 @@ export default function App() {
     showNotification('Nova linha em branco inserida na planilha. Clique em "Salvar" para gravar.');
   };
 
-  // Limpar todos os atendimentos da planilha
+  // Limpar todos os atendimentos da planilha (só grava no banco ao Salvar)
   const handleClearMissions = () => {
     applyCrewSync(missions, [], date);
     setMissions([]);
-    clearAllMissions();
     setHasUnsavedChanges(true);
     setFocusedStop(null);
-    showNotification('Planilha esvaziada. Todos os registros foram removidos.');
+    showNotification('Planilha esvaziada na tela. Clique em "Salvar" para confirmar no banco.');
   };
 
   // Delete mission (Direct execution without window.confirm to avoid iframe sandbox blocking)
@@ -430,20 +530,18 @@ export default function App() {
     showNotification('Rotas reordenadas e otimizadas! Clique em "Salvar" para gravar.');
   };
 
-  // Reset data to spreadsheet initial seed
-  const handleResetData = () => {
-    const reset = resetToInitialData();
-    setVehicles(reset.vehicles);
-    setCrew(reset.crew);
-    setMissions(reset.missions);
+  // Recarrega os dados do banco, descartando alterações não salvas da tela.
+  // (Antes reiniciava com dados de exemplo; com banco, isso apagaria dados reais.)
+  const handleResetData = async () => {
+    if (!currentUser) return;
     const today = getStoredDate();
     setDate(today);
     setFilters(DEFAULT_ROUTE_FILTERS);
     setSelectedVehicleId(null);
-    setHasUnsavedChanges(false);
     setLastSavedAt(null);
     setFocusedStop(null);
-    showNotification(`Planilha reiniciada sem registros para hoje (${formatDateBR(today)}).`);
+    await loadServerData(currentUser);
+    showNotification(`Dados recarregados do banco para hoje (${formatDateBR(today)}).`);
   };
 
   // Create new day route (Registro de NOVA ROTA para dia posterior)
@@ -472,13 +570,7 @@ export default function App() {
     }
 
     setMissions(updatedMissions);
-    setCrew((prevCrew) => {
-      const nextCrew = syncCrewAvailability(prevCrew, updatedMissions, vehicles, newDate);
-      if (nextCrew !== prevCrew) {
-        saveStoredCrew(nextCrew);
-      }
-      return nextCrew;
-    });
+    setCrew((prevCrew) => syncCrewAvailability(prevCrew, updatedMissions, vehicles, newDate));
     setDate(newDate);
     setFilters((prev) => ({ ...prev, startDate: '', endDate: '' }));
     setHasUnsavedChanges(true);
@@ -604,6 +696,17 @@ export default function App() {
     document.body.removeChild(link);
   };
 
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex items-center justify-center font-sans">
+        <div className="flex items-center gap-3 text-sm font-semibold">
+          <span className="inline-block w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+          <span>Carregando o Rota do Dia...</span>
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
       <LoginScreen
@@ -665,6 +768,44 @@ export default function App() {
         onLogout={handleLogout}
         onOpenUserManagement={() => setIsUserManagementOpen(true)}
       />
+
+      {/* Importação única dos dados antigos deste navegador */}
+      {importOffer && (
+        <div className="bg-blue-50 dark:bg-blue-950/60 border-b border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-100 px-4 py-3 text-xs md:text-sm">
+          <div className="max-w-[1720px] mx-auto flex flex-wrap items-center gap-3">
+            <span className="flex-1 min-w-[240px]">
+              O banco está vazio e este navegador tem dados da versão antiga:{' '}
+              <strong>{importOffer.vehicles.length} veículo(s)</strong>,{' '}
+              <strong>{importOffer.crew.length} membro(s) de equipe</strong> e{' '}
+              <strong>{importOffer.missions.length} missão(ões)</strong>. Importar para o banco
+              agora? Nada é importado sem a sua confirmação, e os dados continuam guardados neste
+              navegador como cópia.
+            </span>
+            <button
+              type="button"
+              disabled={importing}
+              onClick={handleImportLegacyData}
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {importing ? 'Importando...' : 'Importar para o banco'}
+            </button>
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => setImportOffer(null)}
+              className="px-4 py-2 rounded-lg bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            >
+              Agora não
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loadingData && (
+        <div className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-2 text-xs text-center text-slate-600 dark:text-slate-300">
+          Carregando dados do banco...
+        </div>
+      )}
 
       {/* Operational Dispatcher KPI Strip */}
       <StatsBar vehicles={vehicles} missions={filteredMissions} />
@@ -821,10 +962,10 @@ export default function App() {
         isOpen={isUserManagementOpen}
         onClose={() => setIsUserManagementOpen(false)}
         currentUser={currentUser}
-        onUserListChange={() => {
-          const session = getCurrentSession();
-          if (session?.user) {
-            setCurrentUser(session.user);
+        onUserListChange={async () => {
+          const user = await fetchCurrentUser();
+          if (user) {
+            setCurrentUser(user);
           }
         }}
       />

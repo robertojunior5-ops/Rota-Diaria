@@ -202,7 +202,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             onClick={onResetData}
             className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors cursor-pointer"
-            title={`Reiniciar planilha limpa (${formatDateBR(todayDate)})`}
+            title={`Recarregar dados do banco (${formatDateBR(todayDate)})`}
           >
             <RefreshCw className="w-4 h-4" />
           </button>

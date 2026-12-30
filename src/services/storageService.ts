@@ -1,25 +1,23 @@
 import { Vehicle, CrewMember, MissionStop, DepotLocation } from '../types/route';
-import {
-  INITIAL_VEHICLES,
-  INITIAL_CREW,
-  createInitialMissions,
-  getTodayDateString,
-} from '../data/initialData';
-import { DEFAULT_DEPOT } from './routeOptimizer';
+import { getTodayDateString } from '../data/initialData';
 
 export type ThemeMode = 'light' | 'dark';
 
 const LEGACY_SEED_DATE = '2026-09-28';
 
 const STORAGE_KEYS = {
+  SELECTED_DATE: 'rotadodia_date_v1',
+  LAST_ACTIVE_DAY: 'rotadodia_last_day_v1',
+  THEME: 'rotadodia_theme_v1',
+};
+
+// Chaves da versão antiga (dados só neste navegador). Lidas uma única vez
+// para oferecer a importação ao banco; nunca gravadas de novo.
+const LEGACY_KEYS = {
   VEHICLES: 'rotadodia_vehicles_v1',
   CREW: 'rotadodia_crew_v1',
   MISSIONS: 'rotadodia_missions_v2',
-  CLEARED_DEMO: 'rotadodia_cleared_demo_v2',
-  SELECTED_DATE: 'rotadodia_date_v1',
-  LAST_ACTIVE_DAY: 'rotadodia_last_day_v1',
   DEPOT: 'rotadodia_depot_v1',
-  THEME: 'rotadodia_theme_v1',
 };
 
 export const hasStoredThemePreference = (): boolean => {
@@ -52,23 +50,6 @@ export const saveStoredTheme = (theme: ThemeMode): void => {
   } catch {
     // ignore storage quota errors
   }
-};
-
-export const getStoredDepot = (): DepotLocation => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.DEPOT);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.DEPOT, JSON.stringify(DEFAULT_DEPOT));
-      return DEFAULT_DEPOT;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_DEPOT;
-  }
-};
-
-export const saveStoredDepot = (depot: DepotLocation): void => {
-  localStorage.setItem(STORAGE_KEYS.DEPOT, JSON.stringify(depot));
 };
 
 export const getStoredDate = (): string => {
@@ -105,106 +86,53 @@ export const setStoredDate = (date: string): void => {
   }
 };
 
-export const getStoredVehicles = (): Vehicle[] => {
+export interface LegacyLocalData {
+  vehicles: Vehicle[];
+  crew: CrewMember[];
+  missions: MissionStop[];
+  depot: DepotLocation | null;
+}
+
+function readLegacyArray<T>(key: string): T[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.VEHICLES);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(INITIAL_VEHICLES));
-      return INITIAL_VEHICLES;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return INITIAL_VEHICLES;
-  }
-};
-
-export const saveStoredVehicles = (vehicles: Vehicle[]): void => {
-  localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
-};
-
-export const getStoredCrew = (): CrewMember[] => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.CREW);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.CREW, JSON.stringify(INITIAL_CREW));
-      return INITIAL_CREW;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return INITIAL_CREW;
-  }
-};
-
-export const saveStoredCrew = (crew: CrewMember[]): void => {
-  localStorage.setItem(STORAGE_KEYS.CREW, JSON.stringify(crew));
-};
-
-export const getStoredMissions = (): MissionStop[] => {
-  try {
-    // If user previously had demo seed in v1, clear it out once so it starts with zero records
-    if (!localStorage.getItem(STORAGE_KEYS.CLEARED_DEMO)) {
-      localStorage.setItem(STORAGE_KEYS.CLEARED_DEMO, 'true');
-      localStorage.removeItem('rotadodia_missions_v1');
-      localStorage.setItem(STORAGE_KEYS.MISSIONS, JSON.stringify([]));
-      return [];
-    }
-
-    const raw = localStorage.getItem(STORAGE_KEYS.MISSIONS);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.MISSIONS, JSON.stringify([]));
-      return [];
-    }
-    const parsed: MissionStop[] = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return [];
-    }
-
-    // Check if the list contains the old demo seed records (e.g. HEMORIO from miss-1)
-    const hasDemoSeeds = parsed.some((m) => m.id === 'miss-1' && m.client === 'HEMORIO');
-    if (hasDemoSeeds) {
-      localStorage.setItem(STORAGE_KEYS.MISSIONS, JSON.stringify([]));
-      return [];
-    }
-
-    return parsed;
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
     return [];
   }
-};
+}
 
-export const saveStoredMissions = (missions: MissionStop[]): void => {
-  try {
-    localStorage.setItem(STORAGE_KEYS.MISSIONS, JSON.stringify(missions));
-  } catch {
-    // ignore storage quota errors
-  }
-};
+/**
+ * Lê (sem gravar nada e sem semear dados de exemplo) o que a versão antiga
+ * guardou neste navegador, para a importação única ao banco com a
+ * confirmação do administrador. Missões de demonstração (miss-1..miss-8)
+ * ficam de fora; contas e senhas locais nunca são importadas.
+ */
+export const readLegacyLocalData = (): LegacyLocalData => {
+  const vehicles = readLegacyArray<Vehicle>(LEGACY_KEYS.VEHICLES).filter(
+    (v) => v && typeof v.id === 'string'
+  );
+  const crew = readLegacyArray<CrewMember>(LEGACY_KEYS.CREW).filter(
+    (c) => c && typeof c.id === 'string'
+  );
+  const missions = readLegacyArray<MissionStop>(LEGACY_KEYS.MISSIONS).filter(
+    (m) => m && typeof m.id === 'string' && !/^miss-[1-8]$/.test(m.id)
+  );
 
-export const clearAllMissions = (): MissionStop[] => {
+  let depot: DepotLocation | null = null;
   try {
-    localStorage.setItem(STORAGE_KEYS.MISSIONS, JSON.stringify([]));
-    localStorage.removeItem('rotadodia_missions_v1');
+    const raw = localStorage.getItem(LEGACY_KEYS.DEPOT);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DepotLocation;
+      if (parsed && typeof parsed.name === 'string' && parsed.coordinates) {
+        depot = parsed;
+      }
+    }
   } catch {
-    // ignore
+    depot = null;
   }
-  return [];
-};
 
-export const resetToInitialData = (): { vehicles: Vehicle[]; crew: CrewMember[]; missions: MissionStop[] } => {
-  const today = getTodayDateString();
-  try {
-    localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(INITIAL_VEHICLES));
-    localStorage.setItem(STORAGE_KEYS.CREW, JSON.stringify(INITIAL_CREW));
-    localStorage.setItem(STORAGE_KEYS.MISSIONS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.SELECTED_DATE, today);
-    localStorage.setItem(STORAGE_KEYS.LAST_ACTIVE_DAY, today);
-    localStorage.setItem(STORAGE_KEYS.DEPOT, JSON.stringify(DEFAULT_DEPOT));
-  } catch {
-    // ignore
-  }
-  return {
-    vehicles: INITIAL_VEHICLES,
-    crew: INITIAL_CREW,
-    missions: [],
-  };
+  return { vehicles, crew, missions, depot };
 };
