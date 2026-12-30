@@ -11,14 +11,12 @@ import {
   Users,
 } from 'lucide-react';
 import { ThemeMode } from '../services/storageService';
-import { UserAccount } from '../types/auth';
+import { SafeUserAccount } from '../types/auth';
 import { getTodayDateString, formatDateBR } from '../data/initialData';
 
 interface HeaderProps {
   currentDate: string;
   onDateChange: (date: string) => void;
-  onOpenNewMission: (preset?: string) => void;
-  onOpenNewDayRouteModal: () => void;
   onOpenFleetModal: () => void;
   onOpenOptimizerModal: () => void;
   onResetData: () => void;
@@ -28,7 +26,7 @@ interface HeaderProps {
   onToggleTheme: () => void;
   hasUnsavedChanges?: boolean;
   onSaveRoute?: () => void;
-  currentUser: UserAccount;
+  currentUser: SafeUserAccount;
   onLogout: () => void;
   onOpenUserManagement: () => void;
 }
@@ -36,8 +34,6 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   currentDate,
   onDateChange,
-  onOpenNewMission,
-  onOpenNewDayRouteModal,
   onOpenFleetModal,
   onOpenOptimizerModal,
   onResetData,

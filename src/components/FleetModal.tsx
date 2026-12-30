@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { X, Plus, Trash2, Edit2, Car, Users, Check, Tag } from 'lucide-react';
+import { X, Plus, Trash2, Edit2, Car, Users } from 'lucide-react';
 import { Vehicle, CrewMember, MissionStop } from '../types/route';
 import { getActiveCrewAssignments } from '../services/crewSync';
 import { formatDateBR } from '../data/initialData';
@@ -543,7 +543,7 @@ export const FleetModal: React.FC<FleetModalProps> = ({
                     </label>
                     <select
                       value={newRole}
-                      onChange={(e) => setNewRole(e.target.value as any)}
+                      onChange={(e) => setNewRole(e.target.value as CrewMember['role'])}
                       className="w-full text-xs px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded focus:ring-1 focus:ring-blue-500 font-medium text-slate-900 dark:text-slate-100"
                     >
                       <option value="motorista">Motorista</option>
@@ -570,7 +570,7 @@ export const FleetModal: React.FC<FleetModalProps> = ({
                     </label>
                     <select
                       value={newCrewStatus}
-                      onChange={(e) => setNewCrewStatus(e.target.value as any)}
+                      onChange={(e) => setNewCrewStatus(e.target.value as CrewMember['status'])}
                       className="w-full text-xs px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded focus:ring-1 focus:ring-blue-500 font-medium text-slate-900 dark:text-slate-100"
                     >
                       <option value="disponivel">Disponível</option>

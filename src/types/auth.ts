@@ -11,7 +11,9 @@ export interface UserAccount {
   active: boolean;
 }
 
+export type SafeUserAccount = Omit<UserAccount, 'password'>;
+
 export interface AuthSession {
-  user: UserAccount;
+  user: SafeUserAccount;
   loggedInAt: string;
 }

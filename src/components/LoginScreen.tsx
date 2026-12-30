@@ -13,11 +13,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { authenticateUser } from '../services/authService';
-import { UserAccount } from '../types/auth';
+import { SafeUserAccount } from '../types/auth';
 import { ThemeMode } from '../services/storageService';
 
 interface LoginScreenProps {
-  onLoginSuccess: (user: UserAccount) => void;
+  onLoginSuccess: (user: SafeUserAccount) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
 }

@@ -1,8 +1,13 @@
-import { UserAccount, AuthSession, UserRole } from '../types/auth';
+import { UserAccount, SafeUserAccount, AuthSession, UserRole } from '../types/auth';
 
 const STORAGE_KEYS = {
   USERS: 'rotadodia_users_v1',
   SESSION: 'rotadodia_auth_session_v1',
+};
+
+export const toSafeUser = (user: UserAccount): SafeUserAccount => {
+  const { password: _password, ...safeUser } = user;
+  return safeUser;
 };
 
 // Default seed accounts with corporate emails
@@ -78,6 +83,13 @@ export const getStoredUsers = (): UserAccount[] => {
 };
 
 /**
+ * Retrieves stored user accounts without exposing plaintext passwords to UI state.
+ */
+export const getPublicUsers = (): SafeUserAccount[] => {
+  return getStoredUsers().map(toSafeUser);
+};
+
+/**
  * Persists the user accounts list.
  */
 export const saveStoredUsers = (users: UserAccount[]): void => {
@@ -89,23 +101,35 @@ export const saveStoredUsers = (users: UserAccount[]): void => {
 };
 
 /**
- * Retrieves the currently authenticated session or null.
+ * Retrieves the currently authenticated session (without password) or null.
  */
 export const getCurrentSession = (): AuthSession | null => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SESSION);
     if (!raw) return null;
-    const session: AuthSession = JSON.parse(raw);
+    const session: Partial<AuthSession> = JSON.parse(raw);
+    if (!session?.user?.id) {
+      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      return null;
+    }
     // Verify user still exists and is active in users list
     const users = getStoredUsers();
-    const liveUser = users.find((u) => u.id === session.user.id && u.active);
+    const liveUser = users.find((u) => u.id === session.user!.id && u.active);
     if (!liveUser) {
       localStorage.removeItem(STORAGE_KEYS.SESSION);
       return null;
     }
+    const safeUser = toSafeUser(liveUser);
+    // Migrate legacy stored session that may still contain a password field
+    if ('password' in (session.user as Record<string, unknown>)) {
+      localStorage.setItem(
+        STORAGE_KEYS.SESSION,
+        JSON.stringify({ user: safeUser, loggedInAt: session.loggedInAt || new Date().toISOString() })
+      );
+    }
     return {
-      user: liveUser,
-      loggedInAt: session.loggedInAt,
+      user: safeUser,
+      loggedInAt: session.loggedInAt || new Date().toISOString(),
     };
   } catch {
     return null;
@@ -118,7 +142,7 @@ export const getCurrentSession = (): AuthSession | null => {
 export const authenticateUser = (
   usernameInput: string,
   passwordInput: string
-): { success: boolean; user?: UserAccount; error?: string } => {
+): { success: boolean; user?: SafeUserAccount; error?: string } => {
   const cleanUsername = usernameInput.trim().toLowerCase();
   const cleanPassword = passwordInput.trim();
 
@@ -141,8 +165,9 @@ export const authenticateUser = (
     return { success: false, error: 'Esta conta de usuário está desativada. Contate o administrador.' };
   }
 
+  const safeUser = toSafeUser(foundUser);
   const session: AuthSession = {
-    user: foundUser,
+    user: safeUser,
     loggedInAt: new Date().toISOString(),
   };
 
@@ -152,7 +177,7 @@ export const authenticateUser = (
     // ignore
   }
 
-  return { success: true, user: foundUser };
+  return { success: true, user: safeUser };
 };
 
 /**
@@ -167,8 +192,8 @@ export const logoutUser = (): void => {
 };
 
 /**
- * Recovers password by finding user by username or corporate email,
- * and dispatching password recovery instructions to their corporate email.
+ * Initiates password recovery by locating the account and returning masked contact info.
+ * Never returns plaintext passwords.
  */
 export const recoverPassword = (
   identifier: string
@@ -176,7 +201,6 @@ export const recoverPassword = (
   success: boolean;
   email?: string;
   maskedEmail?: string;
-  password?: string;
   username?: string;
   name?: string;
   error?: string;
@@ -219,7 +243,6 @@ export const recoverPassword = (
     success: true,
     email: foundUser.email,
     maskedEmail,
-    password: foundUser.password,
     username: foundUser.username,
     name: foundUser.name,
   };
@@ -237,7 +260,7 @@ export const registerNewUser = (
     role: UserRole;
     active?: boolean;
   }
-): { success: boolean; user?: UserAccount; error?: string } => {
+): { success: boolean; user?: SafeUserAccount; error?: string } => {
   const name = userData.name.trim();
   const username = userData.username.trim().toLowerCase();
   const email = userData.email?.trim().toLowerCase();
@@ -284,14 +307,14 @@ export const registerNewUser = (
   const updatedUsers = [...users, newUser];
   saveStoredUsers(updatedUsers);
 
-  return { success: true, user: newUser };
+  return { success: true, user: toSafeUser(newUser) };
 };
 
 /**
- * Updates an existing user account.
+ * Updates an existing user account. Preserves the existing password if password is omitted.
  */
 export const updateStoredUser = (
-  updatedUser: UserAccount
+  updatedUser: Omit<UserAccount, 'password'> & { password?: string }
 ): { success: boolean; error?: string } => {
   const users = getStoredUsers();
   const index = users.findIndex((u) => u.id === updatedUser.id);
@@ -326,15 +349,24 @@ export const updateStoredUser = (
     }
   }
 
+  const mergedUser: UserAccount = {
+    ...users[index],
+    ...updatedUser,
+    password: updatedUser.password !== undefined ? updatedUser.password : users[index].password,
+  };
+
   const updatedList = [...users];
-  updatedList[index] = updatedUser;
+  updatedList[index] = mergedUser;
   saveStoredUsers(updatedList);
 
-  // If current session is this user, update session as well
+  // If current session is this user, update session (without password)
   const session = getCurrentSession();
-  if (session && session.user.id === updatedUser.id) {
+  if (session && session.user.id === mergedUser.id) {
     try {
-      localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify({ ...session, user: updatedUser }));
+      localStorage.setItem(
+        STORAGE_KEYS.SESSION,
+        JSON.stringify({ ...session, user: toSafeUser(mergedUser) })
+      );
     } catch {
       // ignore
     }

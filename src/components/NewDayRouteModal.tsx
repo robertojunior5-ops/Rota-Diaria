@@ -55,7 +55,7 @@ export const NewDayRouteModal: React.FC<NewDayRouteModalProps> = ({
   if (!isOpen) return null;
 
   const pendingCount = currentMissions.filter(
-    (m) => m.status === 'pendente' || m.status === 'a_caminho'
+    (m) => m.status !== 'concluido'
   ).length;
 
   const handleSubmit = (e: React.FormEvent) => {

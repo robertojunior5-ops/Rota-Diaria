@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   UserPlus,
@@ -12,11 +12,10 @@ import {
   Search,
   Check,
   AlertCircle,
-  Edit2,
 } from 'lucide-react';
-import { UserAccount, UserRole } from '../types/auth';
+import { SafeUserAccount, UserRole } from '../types/auth';
 import {
-  getStoredUsers,
+  getPublicUsers,
   registerNewUser,
   updateStoredUser,
   deleteStoredUser,
@@ -25,7 +24,7 @@ import {
 interface UserManagementModalProps {
   isOpen: boolean;
   onClose: () => void;
-  currentUser: UserAccount;
+  currentUser: SafeUserAccount;
   onUserListChange?: () => void;
 }
 
@@ -35,7 +34,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   currentUser,
   onUserListChange,
 }) => {
-  const [users, setUsers] = useState<UserAccount[]>(() => getStoredUsers());
+  const [users, setUsers] = useState<SafeUserAccount[]>(() => getPublicUsers());
   const [activeTab, setActiveTab] = useState<'list' | 'create'>('list');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -52,10 +51,19 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editPasswordInput, setEditPasswordInput] = useState('');
 
+  useEffect(() => {
+    if (isOpen) {
+      setUsers(getPublicUsers());
+      setFeedback(null);
+      setEditingUserId(null);
+      setEditPasswordInput('');
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const reloadUsers = () => {
-    const list = getStoredUsers();
+    const list = getPublicUsers();
     setUsers(list);
     if (onUserListChange) {
       onUserListChange();
@@ -95,7 +103,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     }
   };
 
-  const handleToggleActive = (user: UserAccount) => {
+  const handleToggleActive = (user: SafeUserAccount) => {
     const res = updateStoredUser({
       ...user,
       active: !user.active,
@@ -117,13 +125,13 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     }
   };
 
-  const handleStartEdit = (user: UserAccount) => {
+  const handleStartEdit = (user: SafeUserAccount) => {
     setEditingUserId(user.id);
     setEditPasswordInput('');
     setFeedback(null);
   };
 
-  const handleSaveEdit = (user: UserAccount) => {
+  const handleSaveEdit = (user: SafeUserAccount) => {
     if (!editPasswordInput || editPasswordInput.trim().length < 4) {
       setFeedback({
         type: 'error',
@@ -132,12 +140,10 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
       return;
     }
 
-    const updatedUser: UserAccount = {
+    const res = updateStoredUser({
       ...user,
       password: editPasswordInput.trim(),
-    };
-
-    const res = updateStoredUser(updatedUser);
+    });
 
     if (res.success) {
       reloadUsers();
@@ -155,7 +161,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     }
   };
 
-  const handleDelete = (user: UserAccount) => {
+  const handleDelete = (user: SafeUserAccount) => {
     const res = deleteStoredUser(user.id, currentUser.id);
     if (res.success) {
       reloadUsers();

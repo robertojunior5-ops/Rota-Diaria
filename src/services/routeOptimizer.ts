@@ -91,17 +91,34 @@ export function optimizeStopsSequence(
   startLocation = FLEET_DEPOT.coordinates
 ): OptimizedRouteResult {
   if (stops.length <= 1) {
-    const singleDist = stops.length === 1
-      ? calculateDistanceKm(startLocation.lat, startLocation.lng, stops[0].coordinates.lat, stops[0].coordinates.lng)
-      : 0;
+    if (stops.length === 1) {
+      const singleDist = calculateDistanceKm(
+        startLocation.lat,
+        startLocation.lng,
+        stops[0].coordinates.lat,
+        stops[0].coordinates.lng
+      );
+      const singleDuration = estimateDurationMinutes(singleDist);
+      return {
+        vehicleId: vehicle.id,
+        vehicleModel: vehicle.model,
+        vehiclePlate: vehicle.plate,
+        driverName: vehicle.defaultDriverName || 'Motorista Não Definido',
+        stops: [{ ...stops[0], order: 1, distanceKm: singleDist, durationMinutes: singleDuration }],
+        totalDistanceKm: singleDist,
+        totalDurationMinutes: singleDuration,
+        savingsDistanceKm: 0,
+        savingsMinutes: 0,
+      };
+    }
     return {
       vehicleId: vehicle.id,
       vehicleModel: vehicle.model,
       vehiclePlate: vehicle.plate,
       driverName: vehicle.defaultDriverName || 'Motorista Não Definido',
-      stops,
-      totalDistanceKm: singleDist,
-      totalDurationMinutes: estimateDurationMinutes(singleDist),
+      stops: [],
+      totalDistanceKm: 0,
+      totalDurationMinutes: 0,
       savingsDistanceKm: 0,
       savingsMinutes: 0,
     };

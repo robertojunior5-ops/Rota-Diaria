@@ -26,6 +26,7 @@ import {
   RouteFilters,
 } from '../types/route';
 import { KNOWN_LOCATIONS } from '../services/routeOptimizer';
+import { isCrewNameInField } from '../services/crewSync';
 import { getTodayDateString, formatDateBR } from '../data/initialData';
 
 interface RouteTableProps {
@@ -46,9 +47,12 @@ interface RouteTableProps {
   onEditStop: (stop: MissionStop) => void;
   onDeleteStop: (stopId: string) => void;
   onUpdateStatus: (stopId: string, status: MissionStatus) => void;
-  onUpdateMissionField: (stopId: string, field: keyof MissionStop, value: any) => void;
+  onUpdateMissionField: <K extends keyof MissionStop>(
+    stopId: string,
+    field: K,
+    value: MissionStop[K]
+  ) => void;
   onAddBlankRow: () => void;
-  onOptimizeVehicle: (vehicleId: string) => void;
   onExportCSV: () => void;
   onClearMissions?: () => void;
   onOpenNewMission?: () => void;
@@ -188,13 +192,13 @@ export const RouteTable: React.FC<RouteTableProps> = ({
         if (m.date !== date) return false;
       }
       if (selectedVehicleId && m.vehicleId !== selectedVehicleId) return false;
-      if (filters.mechanic && !m.mechanicNames.toUpperCase().includes(filters.mechanic.toUpperCase())) {
+      if (filters.mechanic && !isCrewNameInField(filters.mechanic, m.mechanicNames)) {
         return false;
       }
       if (filters.client && m.client.trim().toUpperCase() !== filters.client.toUpperCase()) {
         return false;
       }
-      if (filters.helper && !m.helperNames.toUpperCase().includes(filters.helper.toUpperCase())) {
+      if (filters.helper && !isCrewNameInField(filters.helper, m.helperNames)) {
         return false;
       }
       if (
@@ -216,6 +220,13 @@ export const RouteTable: React.FC<RouteTableProps> = ({
       return true;
     });
   }, [allMissions, date, hasDateRange, filters, selectedVehicleId]);
+
+  const sortedMissions = useMemo(() => {
+    return [...missions].sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.order || 0) - (b.order || 0);
+    });
+  }, [missions]);
 
   const dateScopedMissionsCount = useMemo(() => {
     return allMissions.filter((m) => {
@@ -867,7 +878,7 @@ export const RouteTable: React.FC<RouteTableProps> = ({
                 </td>
               </tr>
             ) : (
-              missions.map((mission, idx) => {
+              sortedMissions.map((mission, idx) => {
                 const vehicle = vehicles.find((v) => v.id === mission.vehicleId);
                 const vehicleColor = vehicle?.color || '#3B82F6';
 
