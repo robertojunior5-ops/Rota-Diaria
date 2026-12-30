@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   RefreshCw,
@@ -13,6 +13,39 @@ import {
 import { ThemeMode } from '../services/storageService';
 import { UserAccount } from '../types/auth';
 import { getTodayDateString, formatDateBR } from '../data/initialData';
+import { getOfflineStatus, OFFLINE_EVENT, OfflineStatus } from '../services/offlineService';
+
+const OfflineBadge: React.FC = () => {
+  const [status, setStatus] = useState<OfflineStatus>(() => getOfflineStatus());
+  useEffect(() => {
+    const update = () => setStatus(getOfflineStatus());
+    window.addEventListener(OFFLINE_EVENT, update);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener(OFFLINE_EVENT, update);
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  const label = !status.online
+    ? `Offline${status.pending ? ` · ${status.pending} pendente(s)` : ''}`
+    : status.syncing
+      ? 'Sincronizando…'
+      : status.pending
+        ? `${status.pending} pendente(s)`
+        : 'Sincronizado';
+  const tone = !status.online
+    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+    : status.pending || status.syncing
+      ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200'
+      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200';
+  return (
+    <span className={`text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap ${tone}`} title="Estado da conexão e da sincronização">
+      {label}
+    </span>
+  );
+};
 
 interface HeaderProps {
   currentDate: string;
@@ -117,6 +150,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 3: Primary Action & Controls */}
         <div className="flex items-center gap-2 shrink-0">
+          <OfflineBadge />
           {/* Date Selector */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200 transition-colors gap-1.5">
             <Calendar className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />

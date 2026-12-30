@@ -1,5 +1,6 @@
 import { UserAccount, UserRole } from '../types/auth';
 import { ApiError, apiRequest, getApiToken, setApiToken } from './apiClient';
+import { cacheUser, readCachedUser, clearCachedUser } from './offlineService';
 
 /**
  * Autenticação contra o servidor (PostgreSQL). Não há mais contas nem
@@ -50,6 +51,7 @@ export const bootstrapAdmin = async (input: {
       body: input,
     });
     setApiToken(data.token);
+    cacheUser(data.user);
     return { success: true, user: data.user };
   } catch (err) {
     return toErrorResult(err, 'Erro ao criar a conta do administrador.');
@@ -70,6 +72,7 @@ export const authenticateUser = async (
       body: { username, password: passwordInput },
     });
     setApiToken(data.token);
+    cacheUser(data.user);
     return { success: true, user: data.user };
   } catch (err) {
     return toErrorResult(err, 'Erro ao autenticar.');
@@ -81,14 +84,22 @@ export const fetchCurrentUser = async (): Promise<UserAccount | null> => {
   if (!getApiToken()) return null;
   try {
     const data = await apiRequest<{ user: UserAccount }>('/api/auth/me');
+    cacheUser(data.user);
     return data.user;
-  } catch {
+  } catch (err) {
+    // Sem conexão, quem já entrou continua dentro (token segue exigido
+    // e é revalidado no servidor assim que a conexão voltar).
+    if (err instanceof ApiError && err.status === 0) {
+      return readCachedUser<UserAccount>();
+    }
+    clearCachedUser();
     return null;
   }
 };
 
 export const logoutUser = (): void => {
   setApiToken(null);
+  clearCachedUser();
 };
 
 // ---------------------------------------------------------------------------

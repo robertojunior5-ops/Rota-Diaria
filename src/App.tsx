@@ -17,6 +17,7 @@ import {
   saveCrewToServer,
   saveMissionsToServer,
   saveVehiclesToServer,
+  startOfflineSync,
 } from './services/dataService';
 import { ApiError } from './services/apiClient';
 import confetti from 'canvas-confetti';
@@ -221,6 +222,12 @@ export default function App() {
       if (user) {
         setCurrentUser(user);
         await loadServerData(user);
+        startOfflineSync((state) => {
+          setVehicles(state.vehicles);
+          setMissions(state.missions);
+          setCrew(syncCrewAvailability(state.crew, state.missions, state.vehicles, date));
+          showNotification('Conexão restabelecida: alterações sincronizadas.');
+        });
       }
     });
     return () => {

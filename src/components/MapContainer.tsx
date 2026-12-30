@@ -139,6 +139,16 @@ export const MapContainer: React.FC<MapContainerProps> = ({
   theme = 'light',
 }) => {
   const [showTraffic, setShowTraffic] = useState(true);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
   const [activeInfoWindowStop, setActiveInfoWindowStop] = useState<MissionStop | null>(null);
 
   // Sync focused stop to open info window
@@ -152,6 +162,18 @@ export const MapContainer: React.FC<MapContainerProps> = ({
   const visibleMissions = selectedVehicleId
     ? missions.filter((m) => m.vehicleId === selectedVehicleId)
     : missions;
+
+  if (!online) {
+    return (
+      <div className="relative w-full h-full min-h-[400px] flex flex-col items-center justify-center gap-2 bg-slate-100 dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-6 text-center">
+        <p className="font-semibold text-slate-800 dark:text-slate-100">Mapa indisponível offline</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Sem conexão, o mapa do Google não carrega. As missões ({visibleMissions.length}) continuam
+          na grade e suas alterações serão sincronizadas quando a internet voltar.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="relative w-full h-full min-h-[400px] flex flex-col bg-slate-100 dark:bg-slate-900 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm transition-colors duration-200">
