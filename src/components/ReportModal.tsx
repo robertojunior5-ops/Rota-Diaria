@@ -6,28 +6,18 @@ import {
   Download,
   Filter,
   RotateCcw,
-  Building2,
   Calendar,
-  CheckCircle2,
-  Clock,
-  Truck,
-  User,
-  Users,
-  MapPin,
-  Check,
   Eye,
   ArrowLeft,
-  Search,
-  ChevronDown,
-  Layers,
 } from 'lucide-react';
 import {
   MissionStop,
   Vehicle,
   CrewMember,
-  MissionStatus,
 } from '../types/route';
-import { formatDateBR, getTodayDateString } from '../data/initialData';
+import { formatDateBR, formatLocalDateISO, getTodayDateString } from '../data/initialData';
+import { isCrewNameInField } from '../services/crewSync';
+import { downloadCSV } from '../utils/csv';
 
 interface ReportModalProps {
   isOpen: boolean;
@@ -117,7 +107,9 @@ export const ReportModal: React.FC<ReportModalProps> = ({
     missions.forEach((m) => {
       if (m.helperNames && m.helperNames.trim()) set.add(m.helperNames.trim());
     });
-    crew.filter((c) => c.role === 'ajudante').forEach((c) => set.add(c.name));
+    crew
+      .filter((c) => c.role === 'ajudante' || c.role === 'eletricista')
+      .forEach((c) => set.add(c.name));
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [missions, crew]);
 
@@ -154,18 +146,12 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       }
 
       // 6. Mecânico
-      if (
-        filters.mechanic &&
-        !m.mechanicNames.toUpperCase().includes(filters.mechanic.toUpperCase())
-      ) {
+      if (filters.mechanic && !isCrewNameInField(filters.mechanic, m.mechanicNames)) {
         return false;
       }
 
       // 7. Ajudantes
-      if (
-        filters.helper &&
-        !m.helperNames.toUpperCase().includes(filters.helper.toUpperCase())
-      ) {
+      if (filters.helper && !isCrewNameInField(filters.helper, m.helperNames)) {
         return false;
       }
 
@@ -184,7 +170,6 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const inProgressMissions = reportData.filter((m) => m.status === 'no_local' || m.status === 'a_caminho').length;
   const pendingMissions = reportData.filter((m) => m.status === 'pendente').length;
   const totalDistanceKm = reportData.reduce((acc, m) => acc + (m.distanceKm || 0), 0);
-  const totalDurationMin = reportData.reduce((acc, m) => acc + (m.durationMinutes || 0), 0);
 
   const activeFiltersCount = [
     filters.startDate,
@@ -219,11 +204,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({
     } else if (preset === 'last7') {
       const past7 = new Date(today);
       past7.setDate(today.getDate() - 7);
-      const past7Str = past7.toISOString().split('T')[0];
+      const past7Str = formatLocalDateISO(past7);
       setFilters((prev) => ({ ...prev, startDate: past7Str, endDate: todayStr }));
     } else if (preset === 'thisMonth') {
       const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-      const firstDayStr = firstDay.toISOString().split('T')[0];
+      const firstDayStr = formatLocalDateISO(firstDay);
       setFilters((prev) => ({ ...prev, startDate: firstDayStr, endDate: todayStr }));
     } else if (preset === 'clear') {
       setFilters((prev) => ({ ...prev, startDate: '', endDate: '' }));
@@ -253,29 +238,22 @@ export const ReportModal: React.FC<ReportModalProps> = ({
     const rows = reportData.map((m) => {
       const v = vehicles.find((veh) => veh.id === m.vehicleId);
       return [
-        `"${formatDateBR(m.date)}"`,
+        formatDateBR(m.date),
         m.order,
-        `"${v?.model || ''}"`,
-        `"${v?.plate || ''}"`,
-        `"${m.client}"`,
-        `"${m.neighborhood}"`,
-        `"${m.fullAddress || ''}"`,
-        `"${m.mechanicNames}"`,
-        `"${m.helperNames}"`,
-        `"${STATUS_LABELS[m.status] || m.status}"`,
+        v?.model || '',
+        v?.plate || '',
+        m.client,
+        m.neighborhood,
+        m.fullAddress || '',
+        m.mechanicNames,
+        m.helperNames,
+        STATUS_LABELS[m.status] || m.status,
         m.distanceKm || 0,
         m.durationMinutes || 0,
-      ].join(';');
+      ];
     });
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `RELATORIO_ATENDIMENTOS_${currentDate.replace(/-/g, '')}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCSV(`RELATORIO_ATENDIMENTOS_${currentDate.replace(/-/g, '')}.csv`, headers, rows);
   };
 
   // Formatted date period string for report header

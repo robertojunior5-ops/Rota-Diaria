@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
 import { Header } from './components/Header';
 import { StatsBar } from './components/StatsBar';
 import { RouteTable } from './components/RouteTable';
@@ -9,7 +10,7 @@ import { OptimizeRouteModal } from './components/OptimizeRouteModal';
 import { NewDayRouteModal } from './components/NewDayRouteModal';
 import { LoginScreen } from './components/LoginScreen';
 import { UserManagementModal } from './components/UserManagementModal';
-import { UserAccount } from './types/auth';
+import { SafeUserAccount } from './types/auth';
 import { getCurrentSession, logoutUser } from './services/authService';
 import confetti from 'canvas-confetti';
 import {
@@ -29,8 +30,10 @@ import {
 } from './services/routeOptimizer';
 import {
   getActiveCrewAssignments,
+  isCrewNameInField,
   syncCrewAvailability,
 } from './services/crewSync';
+import { downloadCSV } from './utils/csv';
 import {
   ThemeMode,
   getInitialTheme,
@@ -44,14 +47,11 @@ import {
   saveStoredCrew,
   getStoredMissions,
   saveStoredMissions,
-  clearAllMissions,
   resetToInitialData,
 } from './services/storageService';
 
 export default function App() {
-  const [apiKey] = useState<string>(
-    import.meta.env.VITE_GOOGLE_MAPS_API_KEY || 'AIzaSyDBvCizoZ4oWc9oe7VNBac_0u8K8jDS0t4'
-  );
+  const [apiKey] = useState<string>(import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '');
 
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [date, setDate] = useState<string>(getStoredDate());
@@ -83,7 +83,7 @@ export default function App() {
   const [isNewDayModalOpen, setIsNewDayModalOpen] = useState(false);
 
   // User Authentication & Session
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
+  const [currentUser, setCurrentUser] = useState<SafeUserAccount | null>(() => {
     const session = getCurrentSession();
     return session?.user || null;
   });
@@ -91,6 +91,7 @@ export default function App() {
 
   // Toast / notification feedback
   const [notification, setNotification] = useState<string | null>(null);
+  const notificationTimerRef = useRef<number | null>(null);
 
   // Quota exceeded listener
   const [quotaExceeded, setQuotaExceeded] = useState(false);
@@ -172,15 +173,27 @@ export default function App() {
     saveStoredTheme(nextTheme);
   };
 
-  // Show temporary toast
+  // Show temporary toast (clears previous timer so rapid notifications don't vanish early)
   const showNotification = (msg: string) => {
     setNotification(msg);
-    setTimeout(() => {
+    if (notificationTimerRef.current !== null) {
+      window.clearTimeout(notificationTimerRef.current);
+    }
+    notificationTimerRef.current = window.setTimeout(() => {
       setNotification(null);
+      notificationTimerRef.current = null;
     }, 4000);
   };
 
-  const handleLoginSuccess = (user: UserAccount) => {
+  useEffect(() => {
+    return () => {
+      if (notificationTimerRef.current !== null) {
+        window.clearTimeout(notificationTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleLoginSuccess = (user: SafeUserAccount) => {
     setCurrentUser(user);
     showNotification(`Bem-vindo ao sistema, ${user.name}!`);
   };
@@ -203,13 +216,16 @@ export default function App() {
     }
   };
 
-  // Helper to sync crew availability when missions or vehicles change
+  // Helper to sync crew availability when missions or vehicles change.
+  // Only persists crew immediately when `persist` is true (e.g. direct vehicle edits),
+  // preventing unsaved mission edits from leaving localStorage crew out of sync.
   const applyCrewSync = (
     prevMissions: MissionStop[],
     nextMissions: MissionStop[],
     targetDate: string = date,
     nextVehicles: Vehicle[] = vehicles,
-    prevVehicles: Vehicle[] = vehicles
+    prevVehicles: Vehicle[] = vehicles,
+    persist: boolean = false
   ) => {
     setCrew((prevCrew) => {
       const previousAssignedIds = new Set(
@@ -218,11 +234,18 @@ export default function App() {
       const nextCrew = syncCrewAvailability(prevCrew, nextMissions, nextVehicles, targetDate, {
         previousAssignedIds,
       });
-      if (nextCrew !== prevCrew) {
+      if (persist && nextCrew !== prevCrew) {
         saveStoredCrew(nextCrew);
       }
       return nextCrew;
     });
+  };
+
+  const getNextOrderForDate = (targetDate: string, list: MissionStop[] = missions): number => {
+    const maxOrder = list
+      .filter((m) => m.date === targetDate)
+      .reduce((max, m) => Math.max(max, m.order || 0), 0);
+    return maxOrder + 1;
   };
 
   // Explicit Save Route handler (Botão Salvar quando a rota do dia for alterada ou adicionada uma nova rota)
@@ -269,7 +292,7 @@ export default function App() {
     const prevVehicles = vehicles;
     setVehicles(newVehicles);
     saveStoredVehicles(newVehicles);
-    applyCrewSync(missions, missions, date, newVehicles, prevVehicles);
+    applyCrewSync(missions, missions, date, newVehicles, prevVehicles, true);
   };
 
   // Save crew
@@ -286,16 +309,24 @@ export default function App() {
       updated = [...missions];
       updated[existingIndex] = mission;
     } else {
-      updated = [...missions, mission];
+      const nextOrder =
+        mission.order && mission.order > 0
+          ? mission.order
+          : getNextOrderForDate(mission.date, missions);
+      updated = [...missions, { ...mission, order: nextOrder }];
     }
-    applyCrewSync(missions, updated, mission.date);
+    applyCrewSync(missions, updated, date);
     setMissions(updated);
     setHasUnsavedChanges(true);
     showNotification(`Atendimento "${mission.client}" atualizado na grade. Clique em "Salvar" para gravar.`);
   };
 
   // AUTO-EDITÁVEL: Update single cell field directly in spreadsheet
-  const handleUpdateMissionField = (stopId: string, field: keyof MissionStop, value: any) => {
+  const handleUpdateMissionField = <K extends keyof MissionStop>(
+    stopId: string,
+    field: K,
+    value: MissionStop[K]
+  ) => {
     const updated = missions.map((m) => {
       if (m.id !== stopId) return m;
 
@@ -338,8 +369,7 @@ export default function App() {
 
   // AUTO-EDITÁVEL: Add a new blank row ready for typing directly in cells
   const handleAddBlankRow = () => {
-    const currentDayMissions = missions.filter((m) => m.date === date);
-    const nextOrder = currentDayMissions.length + 1;
+    const nextOrder = getNextOrderForDate(date, missions);
     const activeVeh = vehicles.find((v) => v.status === 'ativo') || vehicles[0];
 
     const blankMission: MissionStop = {
@@ -367,14 +397,13 @@ export default function App() {
     showNotification('Nova linha em branco inserida na planilha. Clique em "Salvar" para gravar.');
   };
 
-  // Limpar todos os atendimentos da planilha
+  // Limpar todos os atendimentos da planilha (somente em memória até clicar em "Salvar")
   const handleClearMissions = () => {
     applyCrewSync(missions, [], date);
     setMissions([]);
-    clearAllMissions();
     setHasUnsavedChanges(true);
     setFocusedStop(null);
-    showNotification('Planilha esvaziada. Todos os registros foram removidos.');
+    showNotification('Planilha esvaziada. Clique em "Salvar" para confirmar a remoção.');
   };
 
   // Delete mission (Direct execution without window.confirm to avoid iframe sandbox blocking)
@@ -417,15 +446,13 @@ export default function App() {
     setIsMissionModalOpen(true);
   };
 
-  // Open optimizer for a specific vehicle
-  const handleOptimizeVehicle = (vehicleId: string) => {
-    setSelectedVehicleId(vehicleId);
-    setIsOptimizerModalOpen(true);
-  };
-
-  // Apply optimized route results
-  const handleApplyOptimization = (optimizedMissions: MissionStop[]) => {
-    setMissions(optimizedMissions);
+  // Apply optimized route results by merging updated stops into the full missions list
+  // so missions belonging to other dates are never overwritten.
+  const handleApplyOptimization = (optimizedDayMissions: MissionStop[]) => {
+    const optimizedById = new Map(optimizedDayMissions.map((m) => [m.id, m]));
+    const updated = missions.map((m) => optimizedById.get(m.id) || m);
+    applyCrewSync(missions, updated, date);
+    setMissions(updated);
     setHasUnsavedChanges(true);
     showNotification('Rotas reordenadas e otimizadas! Clique em "Salvar" para gravar.');
   };
@@ -454,10 +481,11 @@ export default function App() {
     let updatedMissions = [...missions];
 
     if (options.carryOverPending) {
-      // Find pending missions from current date
+      // Find uncompleted missions from current date (including 'no_local')
       const pendingFromToday = missions.filter(
-        (m) => m.date === date && (m.status === 'pendente' || m.status === 'a_caminho')
+        (m) => m.date === date && m.status !== 'concluido'
       );
+      const startOrder = getNextOrderForDate(newDate, updatedMissions);
 
       // Create copies for the new date
       const carriedOver: MissionStop[] = pendingFromToday.map((m, idx) => ({
@@ -465,20 +493,18 @@ export default function App() {
         id: `miss-${Date.now()}-${idx}`,
         date: newDate,
         status: 'pendente',
-        order: idx + 1,
+        order: startOrder + idx,
+        mechanicNames: options.cloneTeams ? m.mechanicNames : '',
+        helperNames: options.cloneTeams ? m.helperNames : '',
       }));
 
       updatedMissions = [...updatedMissions, ...carriedOver];
     }
 
     setMissions(updatedMissions);
-    setCrew((prevCrew) => {
-      const nextCrew = syncCrewAvailability(prevCrew, updatedMissions, vehicles, newDate);
-      if (nextCrew !== prevCrew) {
-        saveStoredCrew(nextCrew);
-      }
-      return nextCrew;
-    });
+    setCrew((prevCrew) =>
+      syncCrewAvailability(prevCrew, updatedMissions, vehicles, newDate)
+    );
     setDate(newDate);
     setFilters((prev) => ({ ...prev, startDate: '', endDate: '' }));
     setHasUnsavedChanges(true);
@@ -513,10 +539,7 @@ export default function App() {
 
       if (selectedVehicleId && m.vehicleId !== selectedVehicleId) return false;
 
-      if (
-        filters.mechanic &&
-        !m.mechanicNames.toUpperCase().includes(filters.mechanic.toUpperCase())
-      ) {
+      if (filters.mechanic && !isCrewNameInField(filters.mechanic, m.mechanicNames)) {
         return false;
       }
 
@@ -524,10 +547,7 @@ export default function App() {
         return false;
       }
 
-      if (
-        filters.helper &&
-        !m.helperNames.toUpperCase().includes(filters.helper.toUpperCase())
-      ) {
+      if (filters.helper && !isCrewNameInField(filters.helper, m.helperNames)) {
         return false;
       }
 
@@ -557,7 +577,7 @@ export default function App() {
     });
   }, [missions, date, filters, selectedVehicleId]);
 
-  // Export CSV
+  // Export CSV (RFC 4180 safe Blob download)
   const handleExportCSV = () => {
     const headers = [
       'DATA',
@@ -578,30 +598,23 @@ export default function App() {
     const rows = filteredMissions.map((m) => {
       const v = vehicles.find((veh) => veh.id === m.vehicleId);
       return [
-        `"${formatDateBR(m.date)}"`,
+        formatDateBR(m.date),
         m.order,
-        `"${v?.model || ''}"`,
-        `"${v?.plate || ''}"`,
-        `"${v?.defaultDriverName || ''}"`,
-        `"${m.client}"`,
-        `"${m.neighborhood}"`,
-        `"${m.fullAddress || ''}"`,
-        `"${m.mechanicNames}"`,
-        `"${m.helperNames}"`,
-        `"${m.status}"`,
+        v?.model || '',
+        v?.plate || '',
+        v?.defaultDriverName || '',
+        m.client,
+        m.neighborhood,
+        m.fullAddress || '',
+        m.mechanicNames,
+        m.helperNames,
+        m.status,
         m.distanceKm || 0,
         m.durationMinutes || 0,
-      ].join(';');
+      ];
     });
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `ROTA_DO_DIA_${date.replace(/-/g, '')}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCSV(`ROTA_DO_DIA_${date.replace(/-/g, '')}.csv`, headers, rows);
   };
 
   if (!currentUser) {
@@ -646,12 +659,6 @@ export default function App() {
       <Header
         currentDate={date}
         onDateChange={handleDateChange}
-        onOpenNewMission={(preset) => {
-          setInitialMissionPreset(preset);
-          setMissionToEdit(null);
-          setIsMissionModalOpen(true);
-        }}
-        onOpenNewDayRouteModal={() => setIsNewDayModalOpen(true)}
         onOpenFleetModal={() => setIsFleetModalOpen(true)}
         onOpenOptimizerModal={() => setIsOptimizerModalOpen(true)}
         onResetData={handleResetData}
@@ -671,105 +678,115 @@ export default function App() {
 
       {/* Main Workspace (Split Screen / Table / Map) */}
       <main className="flex-1 p-3 lg:p-4 max-w-[1720px] w-full mx-auto overflow-hidden flex flex-col">
-        {activeView === 'split' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 h-[calc(100vh-175px)] min-h-[600px]">
-            {/* Left 7 Cols: Rota do Dia Spreadsheet Grid (Auto-editável) */}
-            <div className="lg:col-span-7 h-full flex flex-col overflow-hidden">
-              <RouteTable
-                date={date}
-                missions={filteredMissions}
-                allMissions={missions}
-                vehicles={vehicles}
-                crew={crew}
-                selectedVehicleId={selectedVehicleId}
-                onSelectVehicle={setSelectedVehicleId}
-                filters={filters}
-                onFiltersChange={setFilters}
-                onResetFilters={() => setFilters(DEFAULT_ROUTE_FILTERS)}
-                hasUnsavedChanges={hasUnsavedChanges}
-                lastSavedAt={lastSavedAt}
-                onSaveRoute={handleSaveRouteChanges}
-                onLocateStop={handleLocateStop}
-                onEditStop={handleEditStop}
-                onDeleteStop={handleDeleteMission}
-                onUpdateStatus={handleUpdateStatus}
-                onUpdateMissionField={handleUpdateMissionField}
-                onAddBlankRow={handleAddBlankRow}
-                onOptimizeVehicle={handleOptimizeVehicle}
-                onExportCSV={handleExportCSV}
-                onClearMissions={handleClearMissions}
-                onOpenNewMission={() => {
-                  setInitialMissionPreset(undefined);
-                  setMissionToEdit(null);
-                  setIsMissionModalOpen(true);
-                }}
-                onOpenNewDayRouteModal={() => setIsNewDayModalOpen(true)}
-              />
-            </div>
+        {(() => {
+          const workspace = (
+            <>
+              {activeView === 'split' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 h-[calc(100vh-175px)] min-h-[600px]">
+                  {/* Left 7 Cols: Rota do Dia Spreadsheet Grid (Auto-editável) */}
+                  <div className="lg:col-span-7 h-full flex flex-col overflow-hidden">
+                    <RouteTable
+                      date={date}
+                      missions={filteredMissions}
+                      allMissions={missions}
+                      vehicles={vehicles}
+                      crew={crew}
+                      selectedVehicleId={selectedVehicleId}
+                      onSelectVehicle={setSelectedVehicleId}
+                      filters={filters}
+                      onFiltersChange={setFilters}
+                      onResetFilters={() => setFilters(DEFAULT_ROUTE_FILTERS)}
+                      hasUnsavedChanges={hasUnsavedChanges}
+                      lastSavedAt={lastSavedAt}
+                      onSaveRoute={handleSaveRouteChanges}
+                      onLocateStop={handleLocateStop}
+                      onEditStop={handleEditStop}
+                      onDeleteStop={handleDeleteMission}
+                      onUpdateStatus={handleUpdateStatus}
+                      onUpdateMissionField={handleUpdateMissionField}
+                      onAddBlankRow={handleAddBlankRow}
+                      onExportCSV={handleExportCSV}
+                      onClearMissions={handleClearMissions}
+                      onOpenNewMission={() => {
+                        setInitialMissionPreset(undefined);
+                        setMissionToEdit(null);
+                        setIsMissionModalOpen(true);
+                      }}
+                      onOpenNewDayRouteModal={() => setIsNewDayModalOpen(true)}
+                    />
+                  </div>
 
-            {/* Right 5 Cols: Google Maps Platform Live Route Map */}
-            <div className="lg:col-span-5 h-full flex flex-col overflow-hidden">
-              <MapContainer
-                apiKey={apiKey}
-                missions={filteredMissions}
-                vehicles={vehicles}
-                selectedVehicleId={selectedVehicleId}
-                focusedStop={focusedStop}
-                onSelectStop={(stop) => setFocusedStop(stop)}
-                theme={theme}
-              />
-            </div>
-          </div>
-        )}
+                  {/* Right 5 Cols: Google Maps Platform Live Route Map */}
+                  <div className="lg:col-span-5 h-full flex flex-col overflow-hidden">
+                    <MapContainer
+                      apiKey={apiKey}
+                      missions={filteredMissions}
+                      vehicles={vehicles}
+                      selectedVehicleId={selectedVehicleId}
+                      focusedStop={focusedStop}
+                      onSelectStop={(stop) => setFocusedStop(stop)}
+                      theme={theme}
+                    />
+                  </div>
+                </div>
+              )}
 
-        {activeView === 'table' && (
-          <div className="h-[calc(100vh-175px)] min-h-[600px] flex flex-col">
-            <RouteTable
-              date={date}
-              missions={filteredMissions}
-              allMissions={missions}
-              vehicles={vehicles}
-              crew={crew}
-              selectedVehicleId={selectedVehicleId}
-              onSelectVehicle={setSelectedVehicleId}
-              filters={filters}
-              onFiltersChange={setFilters}
-              onResetFilters={() => setFilters(DEFAULT_ROUTE_FILTERS)}
-              hasUnsavedChanges={hasUnsavedChanges}
-              lastSavedAt={lastSavedAt}
-              onSaveRoute={handleSaveRouteChanges}
-              onLocateStop={handleLocateStop}
-              onEditStop={handleEditStop}
-              onDeleteStop={handleDeleteMission}
-              onUpdateStatus={handleUpdateStatus}
-              onUpdateMissionField={handleUpdateMissionField}
-              onAddBlankRow={handleAddBlankRow}
-              onOptimizeVehicle={handleOptimizeVehicle}
-              onExportCSV={handleExportCSV}
-              onClearMissions={handleClearMissions}
-              onOpenNewMission={() => {
-                setInitialMissionPreset(undefined);
-                setMissionToEdit(null);
-                setIsMissionModalOpen(true);
-              }}
-              onOpenNewDayRouteModal={() => setIsNewDayModalOpen(true)}
-            />
-          </div>
-        )}
+              {activeView === 'table' && (
+                <div className="h-[calc(100vh-175px)] min-h-[600px] flex flex-col">
+                  <RouteTable
+                    date={date}
+                    missions={filteredMissions}
+                    allMissions={missions}
+                    vehicles={vehicles}
+                    crew={crew}
+                    selectedVehicleId={selectedVehicleId}
+                    onSelectVehicle={setSelectedVehicleId}
+                    filters={filters}
+                    onFiltersChange={setFilters}
+                    onResetFilters={() => setFilters(DEFAULT_ROUTE_FILTERS)}
+                    hasUnsavedChanges={hasUnsavedChanges}
+                    lastSavedAt={lastSavedAt}
+                    onSaveRoute={handleSaveRouteChanges}
+                    onLocateStop={handleLocateStop}
+                    onEditStop={handleEditStop}
+                    onDeleteStop={handleDeleteMission}
+                    onUpdateStatus={handleUpdateStatus}
+                    onUpdateMissionField={handleUpdateMissionField}
+                    onAddBlankRow={handleAddBlankRow}
+                    onExportCSV={handleExportCSV}
+                    onClearMissions={handleClearMissions}
+                    onOpenNewMission={() => {
+                      setInitialMissionPreset(undefined);
+                      setMissionToEdit(null);
+                      setIsMissionModalOpen(true);
+                    }}
+                    onOpenNewDayRouteModal={() => setIsNewDayModalOpen(true)}
+                  />
+                </div>
+              )}
 
-        {activeView === 'map' && (
-          <div className="h-[calc(100vh-175px)] min-h-[600px] flex flex-col">
-            <MapContainer
-              apiKey={apiKey}
-              missions={filteredMissions}
-              vehicles={vehicles}
-              selectedVehicleId={selectedVehicleId}
-              focusedStop={focusedStop}
-              onSelectStop={(stop) => setFocusedStop(stop)}
-              theme={theme}
-            />
-          </div>
-        )}
+              {activeView === 'map' && (
+                <div className="h-[calc(100vh-175px)] min-h-[600px] flex flex-col">
+                  <MapContainer
+                    apiKey={apiKey}
+                    missions={filteredMissions}
+                    vehicles={vehicles}
+                    selectedVehicleId={selectedVehicleId}
+                    focusedStop={focusedStop}
+                    onSelectStop={(stop) => setFocusedStop(stop)}
+                    theme={theme}
+                  />
+                </div>
+              )}
+            </>
+          );
+
+          return apiKey ? (
+            <APIProvider apiKey={apiKey}>{workspace}</APIProvider>
+          ) : (
+            workspace
+          );
+        })()}
       </main>
 
       {/* Modals */}
@@ -804,6 +821,7 @@ export default function App() {
         onClose={() => setIsOptimizerModalOpen(false)}
         missions={dailyMissions}
         vehicles={vehicles}
+        initialVehicleId={selectedVehicleId}
         onApplyOptimization={handleApplyOptimization}
       />
 

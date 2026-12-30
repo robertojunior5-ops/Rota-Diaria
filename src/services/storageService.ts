@@ -2,7 +2,6 @@ import { Vehicle, CrewMember, MissionStop, DepotLocation } from '../types/route'
 import {
   INITIAL_VEHICLES,
   INITIAL_CREW,
-  createInitialMissions,
   getTodayDateString,
 } from '../data/initialData';
 import { DEFAULT_DEPOT } from './routeOptimizer';
@@ -54,6 +53,18 @@ export const saveStoredTheme = (theme: ThemeMode): void => {
   }
 };
 
+const isValidDepot = (value: unknown): value is DepotLocation => {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<DepotLocation>;
+  return Boolean(
+    typeof candidate.name === 'string' &&
+      typeof candidate.address === 'string' &&
+      candidate.coordinates &&
+      typeof candidate.coordinates.lat === 'number' &&
+      typeof candidate.coordinates.lng === 'number'
+  );
+};
+
 export const getStoredDepot = (): DepotLocation => {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.DEPOT);
@@ -61,14 +72,23 @@ export const getStoredDepot = (): DepotLocation => {
       localStorage.setItem(STORAGE_KEYS.DEPOT, JSON.stringify(DEFAULT_DEPOT));
       return DEFAULT_DEPOT;
     }
-    return JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidDepot(parsed)) {
+      localStorage.setItem(STORAGE_KEYS.DEPOT, JSON.stringify(DEFAULT_DEPOT));
+      return DEFAULT_DEPOT;
+    }
+    return parsed;
   } catch {
     return DEFAULT_DEPOT;
   }
 };
 
 export const saveStoredDepot = (depot: DepotLocation): void => {
-  localStorage.setItem(STORAGE_KEYS.DEPOT, JSON.stringify(depot));
+  try {
+    localStorage.setItem(STORAGE_KEYS.DEPOT, JSON.stringify(depot));
+  } catch {
+    // ignore storage quota errors
+  }
 };
 
 export const getStoredDate = (): string => {
@@ -112,14 +132,23 @@ export const getStoredVehicles = (): Vehicle[] => {
       localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(INITIAL_VEHICLES));
       return INITIAL_VEHICLES;
     }
-    return JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(INITIAL_VEHICLES));
+      return INITIAL_VEHICLES;
+    }
+    return parsed as Vehicle[];
   } catch {
     return INITIAL_VEHICLES;
   }
 };
 
 export const saveStoredVehicles = (vehicles: Vehicle[]): void => {
-  localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
+  try {
+    localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(vehicles));
+  } catch {
+    // ignore storage quota errors
+  }
 };
 
 export const getStoredCrew = (): CrewMember[] => {
@@ -129,14 +158,23 @@ export const getStoredCrew = (): CrewMember[] => {
       localStorage.setItem(STORAGE_KEYS.CREW, JSON.stringify(INITIAL_CREW));
       return INITIAL_CREW;
     }
-    return JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      localStorage.setItem(STORAGE_KEYS.CREW, JSON.stringify(INITIAL_CREW));
+      return INITIAL_CREW;
+    }
+    return parsed as CrewMember[];
   } catch {
     return INITIAL_CREW;
   }
 };
 
 export const saveStoredCrew = (crew: CrewMember[]): void => {
-  localStorage.setItem(STORAGE_KEYS.CREW, JSON.stringify(crew));
+  try {
+    localStorage.setItem(STORAGE_KEYS.CREW, JSON.stringify(crew));
+  } catch {
+    // ignore storage quota errors
+  }
 };
 
 export const getStoredMissions = (): MissionStop[] => {

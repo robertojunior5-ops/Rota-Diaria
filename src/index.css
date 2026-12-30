@@ -36,7 +36,11 @@
 
   /* Hide root siblings when printing modal */
   body > #root > *:not(:has(.report-print-target)) {
-    /* Keep intact */
+    display: none !important;
+  }
+
+  #root :has(.report-print-target) > *:not(.report-print-target):not(:has(.report-print-target)) {
+    display: none !important;
   }
 }
 

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Zap, CheckCircle2, TrendingDown, Clock, Navigation, ArrowRight, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Zap, CheckCircle2, TrendingDown, Clock, Navigation, ShieldCheck } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MissionStop, Vehicle, OptimizedRouteResult } from '../types/route';
 import { optimizeStopsSequence, FLEET_DEPOT } from '../services/routeOptimizer';
@@ -9,6 +9,7 @@ interface OptimizeRouteModalProps {
   onClose: () => void;
   missions: MissionStop[];
   vehicles: Vehicle[];
+  initialVehicleId?: string | null;
   onApplyOptimization: (optimizedStops: MissionStop[]) => void;
 }
 
@@ -17,19 +18,50 @@ export const OptimizeRouteModal: React.FC<OptimizeRouteModalProps> = ({
   onClose,
   missions,
   vehicles,
+  initialVehicleId = null,
   onApplyOptimization,
 }) => {
-  const activeVehicles = vehicles.filter((v) => v.status === 'ativo');
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(activeVehicles[0]?.id || '');
+  const activeVehicles = useMemo(
+    () => vehicles.filter((v) => v.status === 'ativo'),
+    [vehicles]
+  );
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
+    initialVehicleId || activeVehicles[0]?.id || ''
+  );
   const [isApplied, setIsApplied] = useState(false);
 
   const activeDepot = FLEET_DEPOT;
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setIsApplied(false);
+    const hasInitial = initialVehicleId && vehicles.some((v) => v.id === initialVehicleId);
+    if (hasInitial) {
+      setSelectedVehicleId(initialVehicleId);
+    } else {
+      setSelectedVehicleId((prev) =>
+        vehicles.some((v) => v.id === prev) ? prev : activeVehicles[0]?.id || vehicles[0]?.id || ''
+      );
+    }
+    // Intentionally sync only when modal opens or initialVehicleId changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialVehicleId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (selectedVehicleId && !vehicles.some((v) => v.id === selectedVehicleId)) {
+      setSelectedVehicleId(activeVehicles[0]?.id || vehicles[0]?.id || '');
+    }
+  }, [isOpen, vehicles, activeVehicles, selectedVehicleId]);
+
   if (!isOpen) return null;
 
   // Selected vehicle
-  const currentVehicle = vehicles.find((v) => v.id === selectedVehicleId) || activeVehicles[0];
-  const vehicleMissions = missions.filter((m) => m.vehicleId === currentVehicle?.id);
+  const currentVehicle =
+    vehicles.find((v) => v.id === selectedVehicleId) || activeVehicles[0] || vehicles[0];
+  const vehicleMissions = currentVehicle
+    ? missions.filter((m) => m.vehicleId === currentVehicle.id)
+    : [];
 
   // Compute optimization
   const optimizationResult: OptimizedRouteResult = currentVehicle
@@ -47,6 +79,8 @@ export const OptimizeRouteModal: React.FC<OptimizeRouteModalProps> = ({
       };
 
   const handleApply = () => {
+    if (!currentVehicle || optimizationResult.stops.length === 0) return;
+
     // Replace current vehicle missions with optimized ones
     const otherMissions = missions.filter((m) => m.vehicleId !== currentVehicle.id);
     const updatedMissions = [...otherMissions, ...optimizationResult.stops];
@@ -71,6 +105,7 @@ export const OptimizeRouteModal: React.FC<OptimizeRouteModalProps> = ({
   };
 
   const handleOptimizeAll = () => {
+    if (missions.length === 0) return;
     let allOptimized: MissionStop[] = [];
 
     activeVehicles.forEach((veh) => {
@@ -131,29 +166,36 @@ export const OptimizeRouteModal: React.FC<OptimizeRouteModalProps> = ({
               Selecione o Veículo:
             </span>
             <div className="flex items-center gap-1.5 overflow-x-auto">
-              {activeVehicles.map((v) => (
-                <button
-                  key={v.id}
-                  onClick={() => setSelectedVehicleId(v.id)}
-                  className={`px-3 py-1 text-xs font-bold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                    selectedVehicleId === v.id
-                      ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-2xs'
-                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: v.color }}
-                  />
-                  <span>{v.defaultDriverName || v.plate}</span>
-                </button>
-              ))}
+              {activeVehicles.length === 0 ? (
+                <span className="text-xs text-slate-500 dark:text-slate-400 italic">
+                  Nenhum veículo ativo cadastrado
+                </span>
+              ) : (
+                activeVehicles.map((v) => (
+                  <button
+                    key={v.id}
+                    onClick={() => setSelectedVehicleId(v.id)}
+                    className={`px-3 py-1 text-xs font-bold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                      currentVehicle?.id === v.id
+                        ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-2xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: v.color }}
+                    />
+                    <span>{v.defaultDriverName || v.plate}</span>
+                  </button>
+                ))
+              )}
             </div>
           </div>
 
           <button
             onClick={handleOptimizeAll}
-            className="px-3 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/70 hover:bg-emerald-200 dark:hover:bg-emerald-900 rounded border border-emerald-300 dark:border-emerald-700/70 transition-colors cursor-pointer"
+            disabled={activeVehicles.length === 0 || missions.length === 0 || isApplied}
+            className="px-3 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/70 hover:bg-emerald-200 dark:hover:bg-emerald-900 rounded border border-emerald-300 dark:border-emerald-700/70 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Otimizar Toda a Frota
           </button>
@@ -226,7 +268,7 @@ export const OptimizeRouteModal: React.FC<OptimizeRouteModalProps> = ({
                 >
                   <span
                     className="w-6 h-6 rounded-full text-white font-bold flex items-center justify-center text-xs shrink-0"
-                    style={{ backgroundColor: currentVehicle.color }}
+                    style={{ backgroundColor: currentVehicle?.color || '#3B82F6' }}
                   >
                     {idx + 1}
                   </span>
@@ -273,8 +315,8 @@ export const OptimizeRouteModal: React.FC<OptimizeRouteModalProps> = ({
             </button>
             <button
               onClick={handleApply}
-              disabled={isApplied}
-              className="flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              disabled={isApplied || !currentVehicle || optimizationResult.stops.length === 0}
+              className="flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded shadow-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {isApplied ? (
                 <>

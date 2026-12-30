@@ -60,12 +60,15 @@ export const INITIAL_CREW: CrewMember[] = [
   { id: 'crew-10', name: 'LEANDRO', role: 'ajudante', phone: '(21) 98765-3304', status: 'disponivel' },
 ];
 
-export const getTodayDateString = (): string => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
+export const formatLocalDateISO = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+};
+
+export const getTodayDateString = (): string => {
+  return formatLocalDateISO(new Date());
 };
 
 export const formatDateBR = (dateStr: string): string => {

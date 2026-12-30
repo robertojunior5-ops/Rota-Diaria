@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  APIProvider,
   Map,
   AdvancedMarker,
   InfoWindow,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { Layers, Navigation, User, Wrench } from 'lucide-react';
+import { Layers, MapPinOff, Navigation, User, Wrench } from 'lucide-react';
 import { MissionStop, Vehicle } from '../types/route';
 import { ThemeMode } from '../services/storageService';
 
@@ -153,155 +152,174 @@ export const MapContainer: React.FC<MapContainerProps> = ({
     ? missions.filter((m) => m.vehicleId === selectedVehicleId)
     : missions;
 
+  // Include active vehicles plus any reserve/maintenance vehicle that has assigned stops
+  const legendVehicles = vehicles.filter(
+    (v) => v.status === 'ativo' || missions.some((m) => m.vehicleId === v.id)
+  );
+
+  if (!apiKey) {
+    return (
+      <div className="relative w-full h-full min-h-[400px] flex flex-col items-center justify-center p-6 text-center bg-slate-100 dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 shadow-sm transition-colors duration-200">
+        <MapPinOff className="w-10 h-10 text-amber-500 mb-3" />
+        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          Chave do Google Maps não configurada
+        </h3>
+        <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-sm leading-relaxed">
+          Defina a variável de ambiente{' '}
+          <code className="font-mono bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+            VITE_GOOGLE_MAPS_API_KEY
+          </code>{' '}
+          no arquivo <code className="font-mono">.env</code> para habilitar a visualização do mapa em tempo real.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="relative w-full h-full min-h-[400px] flex flex-col bg-slate-100 dark:bg-slate-900 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm transition-colors duration-200">
-      <APIProvider apiKey={apiKey}>
-        {/* Map Viewport with strict height handling (CF2) */}
-        <div className="w-full h-full flex-1 relative">
-          <Map
-            defaultCenter={DEFAULT_MAP_CENTER}
-            defaultZoom={12}
-            gestureHandling="greedy"
-            disableDefaultUI={false}
-            mapId="DEMO_MAP_ID" // CF9: Mandatory for AdvancedMarkerElement
-            colorScheme={theme === 'dark' ? 'DARK' : 'LIGHT'}
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']} // Critical override
-            className="w-full h-full"
-            style={{ width: '100%', height: '100%' }}
-          >
-            <MapOverlayLayers
-              missions={missions}
-              vehicles={vehicles}
-              selectedVehicleId={selectedVehicleId}
-              showTraffic={showTraffic}
-            />
+      {/* Map Viewport with strict height handling (CF2) */}
+      <div className="w-full h-full flex-1 relative">
+        <Map
+          defaultCenter={DEFAULT_MAP_CENTER}
+          defaultZoom={12}
+          gestureHandling="greedy"
+          disableDefaultUI={false}
+          mapId="DEMO_MAP_ID" // CF9: Mandatory for AdvancedMarkerElement
+          colorScheme={theme === 'dark' ? 'DARK' : 'LIGHT'}
+          internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']} // Critical override
+          className="w-full h-full"
+          style={{ width: '100%', height: '100%' }}
+        >
+          <MapOverlayLayers
+            missions={missions}
+            vehicles={vehicles}
+            selectedVehicleId={selectedVehicleId}
+            showTraffic={showTraffic}
+          />
 
-            <MapFocusHandler focusedStop={focusedStop} />
+          <MapFocusHandler focusedStop={focusedStop} />
 
-            {/* Mission Stops Advanced Markers */}
-            {visibleMissions.map((stop) => {
-              const vehicle = vehicles.find((v) => v.id === stop.vehicleId);
-              const color = vehicle?.color || '#3B82F6';
+          {/* Mission Stops Advanced Markers */}
+          {visibleMissions.map((stop) => {
+            const vehicle = vehicles.find((v) => v.id === stop.vehicleId);
+            const color = vehicle?.color || '#3B82F6';
 
-              return (
-                <AdvancedMarker
-                  key={stop.id}
-                  position={stop.coordinates}
-                  title={`${stop.client} - ${stop.neighborhood}`}
-                  onClick={() => {
-                    setActiveInfoWindowStop(stop);
-                    onSelectStop(stop);
-                  }}
-                >
-                  <div className="flex flex-col items-center cursor-pointer group">
-                    <div
-                      className="w-8 h-8 rounded-full border-2 border-white shadow-lg flex items-center justify-center text-white text-xs font-bold transition-transform group-hover:scale-115"
-                      style={{ backgroundColor: color }}
-                    >
-                      {stop.order}
-                    </div>
-                    <div className="mt-0.5 px-1.5 py-0.5 bg-slate-900/85 text-[10px] font-bold text-white rounded whitespace-nowrap shadow-xs">
-                      {stop.client}
-                    </div>
-                  </div>
-                </AdvancedMarker>
-              );
-            })}
-
-            {/* Stop Detail InfoWindow */}
-            {activeInfoWindowStop && (
-              <InfoWindow
-                position={activeInfoWindowStop.coordinates}
-                onCloseClick={() => setActiveInfoWindowStop(null)}
+            return (
+              <AdvancedMarker
+                key={stop.id}
+                position={stop.coordinates}
+                title={`${stop.client} - ${stop.neighborhood}`}
+                onClick={() => {
+                  setActiveInfoWindowStop(stop);
+                  onSelectStop(stop);
+                }}
               >
-                <div className="p-1.5 max-w-xs text-xs text-slate-800 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
-                    <span className="font-extrabold text-sm uppercase text-slate-900">
-                      {activeInfoWindowStop.client}
-                    </span>
-                    <span className="text-[10px] font-bold font-mono-numbers bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
-                      Parada #{activeInfoWindowStop.order}
-                    </span>
+                <div className="flex flex-col items-center cursor-pointer group">
+                  <div
+                    className="w-8 h-8 rounded-full border-2 border-white shadow-lg flex items-center justify-center text-white text-xs font-bold transition-transform group-hover:scale-115"
+                    style={{ backgroundColor: color }}
+                  >
+                    {stop.order}
                   </div>
-
-                  <div className="text-slate-600 flex items-start gap-1">
-                    <Navigation className="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" />
-                    <span>{activeInfoWindowStop.neighborhood} · {activeInfoWindowStop.fullAddress || ''}</span>
-                  </div>
-
-                  {activeInfoWindowStop.serviceType && (
-                    <div className="text-slate-700 font-medium">
-                      {activeInfoWindowStop.serviceType}
-                    </div>
-                  )}
-
-                  <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
-                    <div className="flex items-center gap-1">
-                      <Wrench className="w-3 h-3 text-slate-400" />
-                      <span className="font-semibold">{activeInfoWindowStop.mechanicNames}</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <User className="w-3 h-3 text-slate-400" />
-                      <span>{activeInfoWindowStop.helperNames}</span>
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-50 p-1.5 rounded text-[11px] flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Distância da base:</span>
-                    <span className="font-mono-numbers font-bold text-slate-900">
-                      {activeInfoWindowStop.distanceKm} km ({activeInfoWindowStop.durationMinutes} min)
-                    </span>
+                  <div className="mt-0.5 px-1.5 py-0.5 bg-slate-900/85 text-[10px] font-bold text-white rounded whitespace-nowrap shadow-xs">
+                    {stop.client}
                   </div>
                 </div>
-              </InfoWindow>
-            )}
-          </Map>
+              </AdvancedMarker>
+            );
+          })}
 
-          {/* Map Floating HUD Controls */}
-          <div className="absolute top-3 right-3 z-10 flex flex-col gap-2">
-            {/* Traffic Toggle Button */}
-            <button
-              onClick={() => setShowTraffic(!showTraffic)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold shadow-md transition-all cursor-pointer ${
-                showTraffic
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-              title="Alternar camada de tráfego em tempo real do Google Maps"
+          {/* Stop Detail InfoWindow */}
+          {activeInfoWindowStop && (
+            <InfoWindow
+              position={activeInfoWindowStop.coordinates}
+              onCloseClick={() => setActiveInfoWindowStop(null)}
             >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Trânsito {showTraffic ? 'Ativo' : 'Oculto'}</span>
-            </button>
-          </div>
+              <div className="p-1.5 max-w-xs text-xs text-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
+                  <span className="font-extrabold text-sm uppercase text-slate-900">
+                    {activeInfoWindowStop.client}
+                  </span>
+                  <span className="text-[10px] font-bold font-mono-numbers bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                    Parada #{activeInfoWindowStop.order}
+                  </span>
+                </div>
 
-          {/* Map Legend Overlay (Bottom Left) */}
-          <div className="absolute bottom-3 left-3 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 shadow-md max-w-[280px] text-xs transition-colors">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-1.5">
-              Trajetos das Equipes ({visibleMissions.length} paradas)
-            </div>
-            <div className="space-y-1">
-              {vehicles
-                .filter((v) => v.status === 'ativo')
-                .map((v) => (
-                  <div key={v.id} className="flex items-center justify-between text-[11px]">
-                    <div className="flex items-center gap-1.5 truncate mr-2">
-                      <span
-                        className="w-3 h-3 rounded-full shrink-0"
-                        style={{ backgroundColor: v.color }}
-                      />
-                      <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {v.defaultDriverName || v.plate}
-                      </span>
-                    </div>
-                    <span className="font-mono-numbers text-slate-500 dark:text-slate-400 shrink-0">
-                      {missions.filter((m) => m.vehicleId === v.id).length} paradas
-                    </span>
+                <div className="text-slate-600 flex items-start gap-1">
+                  <Navigation className="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" />
+                  <span>{activeInfoWindowStop.neighborhood} · {activeInfoWindowStop.fullAddress || ''}</span>
+                </div>
+
+                {activeInfoWindowStop.serviceType && (
+                  <div className="text-slate-700 font-medium">
+                    {activeInfoWindowStop.serviceType}
                   </div>
-                ))}
-            </div>
+                )}
+
+                <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
+                  <div className="flex items-center gap-1">
+                    <Wrench className="w-3 h-3 text-slate-400" />
+                    <span className="font-semibold">{activeInfoWindowStop.mechanicNames}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <User className="w-3 h-3 text-slate-400" />
+                    <span>{activeInfoWindowStop.helperNames}</span>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 p-1.5 rounded text-[11px] flex items-center justify-between">
+                  <span className="font-semibold text-slate-700">Distância da base:</span>
+                  <span className="font-mono-numbers font-bold text-slate-900">
+                    {activeInfoWindowStop.distanceKm ?? 0} km ({activeInfoWindowStop.durationMinutes ?? 0} min)
+                  </span>
+                </div>
+              </div>
+            </InfoWindow>
+          )}
+        </Map>
+
+        {/* Map Floating HUD Controls */}
+        <div className="absolute top-3 right-3 z-10 flex flex-col gap-2">
+          {/* Traffic Toggle Button */}
+          <button
+            onClick={() => setShowTraffic(!showTraffic)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold shadow-md transition-all cursor-pointer ${
+              showTraffic
+                ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+            title="Alternar camada de tráfego em tempo real do Google Maps"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Trânsito {showTraffic ? 'Ativo' : 'Oculto'}</span>
+          </button>
+        </div>
+
+        {/* Map Legend Overlay (Bottom Left) */}
+        <div className="absolute bottom-3 left-3 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 shadow-md max-w-[280px] text-xs transition-colors">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-1.5">
+            Trajetos das Equipes ({visibleMissions.length} paradas)
+          </div>
+          <div className="space-y-1">
+            {legendVehicles.map((v) => (
+              <div key={v.id} className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-1.5 truncate mr-2">
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0"
+                    style={{ backgroundColor: v.color }}
+                  />
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {v.defaultDriverName || v.plate}
+                  </span>
+                </div>
+                <span className="font-mono-numbers text-slate-500 dark:text-slate-400 shrink-0">
+                  {missions.filter((m) => m.vehicleId === v.id).length} paradas
+                </span>
+              </div>
+            ))}
           </div>
         </div>
-      </APIProvider>
+      </div>
     </div>
   );
 };

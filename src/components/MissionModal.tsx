@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, MapPin, Building, Sparkles, Zap, Shield, Anchor, Snowflake } from 'lucide-react';
 import { MissionStop, Vehicle, CrewMember, MissionStatus, ServicePriority } from '../types/route';
-import { calculateDistanceKm, estimateDurationMinutes, FLEET_DEPOT } from '../services/routeOptimizer';
+import {
+  calculateDistanceKm,
+  estimateDurationMinutes,
+  FLEET_DEPOT,
+  KNOWN_LOCATIONS,
+} from '../services/routeOptimizer';
 import { isCrewNameInField, toggleCrewNameInField } from '../services/crewSync';
 
 interface MissionModalProps {
@@ -14,19 +19,6 @@ interface MissionModalProps {
   currentDate: string;
   initialPreset?: string;
 }
-
-// Known coordinates for common Rio de Janeiro and regional hubs
-const KNOWN_LOCATIONS: Record<string, { lat: number; lng: number; defaultAddress: string }> = {
-  CENTRO: { lat: -22.9068, lng: -43.1772, defaultAddress: 'Centro, Rio de Janeiro - RJ' },
-  'RIO BRANCO': { lat: -22.9056, lng: -43.1772, defaultAddress: 'Av. Rio Branco, Centro, Rio de Janeiro - RJ' },
-  ANGRA: { lat: -23.0067, lng: -44.3181, defaultAddress: 'Cais de Santa Luzia, Centro, Angra dos Reis - RJ' },
-  TIJUCA: { lat: -22.9242, lng: -43.2325, defaultAddress: 'Tijuca, Rio de Janeiro - RJ' },
-  'ZONA PORTUÁRIA': { lat: -22.8964, lng: -43.1873, defaultAddress: 'Saúde, Zona Portuária, Rio de Janeiro - RJ' },
-  'BARRA DA TIJUCA': { lat: -23.0003, lng: -43.3659, defaultAddress: 'Av. das Américas, Barra da Tijuca, Rio de Janeiro - RJ' },
-  COPACABANA: { lat: -22.9711, lng: -43.1822, defaultAddress: 'Av. Atlântica, Copacabana, Rio de Janeiro - RJ' },
-  BOTAFOGO: { lat: -22.9519, lng: -43.1843, defaultAddress: 'Botafogo, Rio de Janeiro - RJ' },
-  NITERÓI: { lat: -22.8859, lng: -43.1154, defaultAddress: 'Centro, Niterói - RJ' },
-};
 
 export const MissionModal: React.FC<MissionModalProps> = ({
   isOpen,
@@ -162,6 +154,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
   };
 
   useEffect(() => {
+    if (!isOpen) return;
     if (missionToEdit) {
       setVehicleId(missionToEdit.vehicleId);
       setClient(missionToEdit.client);
@@ -192,7 +185,9 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setStatus('pendente');
       setNotes('');
     }
-  }, [missionToEdit, isOpen, vehicles, crew, initialPreset]);
+    // Intentionally exclude vehicles/crew so live updates don't wipe form edits while open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missionToEdit, isOpen, initialPreset]);
 
   if (!isOpen) return null;
 
@@ -219,7 +214,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
     const mission: MissionStop = {
       id: missionToEdit?.id || `miss-${Date.now()}`,
       vehicleId,
-      date: currentDate,
+      date: missionToEdit?.date || currentDate,
       client: client.toUpperCase().trim(),
       neighborhood: neighborhood.toUpperCase().trim(),
       fullAddress: fullAddress.trim(),
@@ -229,7 +224,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       serviceType: serviceType.trim(),
       priority,
       status,
-      order: missionToEdit?.order || 99,
+      order: missionToEdit?.order || 0,
       distanceKm: dist,
       durationMinutes: dur,
       notes: notes.trim(),
@@ -399,15 +394,14 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                 onChange={(e) => handleNeighborhoodChange(e.target.value)}
                 className="w-full text-xs px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md focus:ring-1 focus:ring-blue-500 uppercase font-semibold text-slate-800 dark:text-slate-100"
               >
-                <option value="CENTRO">CENTRO</option>
-                <option value="RIO BRANCO">RIO BRANCO</option>
-                <option value="ANGRA">ANGRA</option>
-                <option value="TIJUCA">TIJUCA</option>
-                <option value="ZONA PORTUÁRIA">ZONA PORTUÁRIA</option>
-                <option value="BARRA DA TIJUCA">BARRA DA TIJUCA</option>
-                <option value="COPACABANA">COPACABANA</option>
-                <option value="BOTAFOGO">BOTAFOGO</option>
-                <option value="NITERÓI">NITERÓI</option>
+                {neighborhood && !KNOWN_LOCATIONS[neighborhood.toUpperCase().trim()] && (
+                  <option value={neighborhood}>{neighborhood}</option>
+                )}
+                {Object.keys(KNOWN_LOCATIONS).map((locKey) => (
+                  <option key={locKey} value={locKey}>
+                    {locKey}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
