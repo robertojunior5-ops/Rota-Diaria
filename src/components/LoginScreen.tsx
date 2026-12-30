@@ -10,7 +10,6 @@ import {
   Sun,
   Moon,
   Users,
-  Sparkles,
 } from 'lucide-react';
 import { authenticateUser } from '../services/authService';
 import { UserAccount } from '../types/auth';
@@ -33,15 +32,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Detect if the application is running in published / production mode
-  const isPublished =
-    import.meta.env.PROD ||
-    (typeof window !== 'undefined' &&
-      (window.location.hostname.includes('ais-pre') ||
-        (!window.location.hostname.includes('localhost') &&
-          !window.location.hostname.includes('127.0.0.1') &&
-          !window.location.hostname.includes('ais-dev'))));
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -57,17 +47,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setErrorMessage(result.error || 'Credenciais inválidas.');
       }
     }, 250);
-  };
-
-  const handleQuickFill = (role: 'admin' | 'operador') => {
-    if (role === 'admin') {
-      setUsername('admin');
-      setPassword('admin123');
-    } else {
-      setUsername('operador');
-      setPassword('operador123');
-    }
-    setErrorMessage(null);
   };
 
   return (
@@ -206,59 +185,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
             </form>
 
-            {/* Quick Access Helper Box: Only rendered in development / non-published environment */}
-            {!isPublished && (
-              <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 mb-2.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Credenciais Pré-configuradas (Ambiente de Desenvolvimento)</span>
-                </div>
-
-                <div className="space-y-2">
-                  {/* Admin Row */}
-                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between text-xs">
-                    <div>
-                      <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
-                        <span className="w-2 h-2 rounded-full bg-blue-600" />
-                        <span>Administrador (Acesso Total)</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
-                        login: <strong className="text-slate-700 dark:text-slate-300">admin</strong> · senha:{' '}
-                        <strong className="text-slate-700 dark:text-slate-300">admin123</strong>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill('admin')}
-                      className="px-2 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/80 border border-blue-200 dark:border-blue-800 rounded transition-colors cursor-pointer"
-                    >
-                      Usar Admin
-                    </button>
-                  </div>
-
-                  {/* Operator Row */}
-                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between text-xs">
-                    <div>
-                      <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>Operador de Despacho</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
-                        login: <strong className="text-slate-700 dark:text-slate-300">operador</strong> · senha:{' '}
-                        <strong className="text-slate-700 dark:text-slate-300">operador123</strong>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill('operador')}
-                      className="px-2 py-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 rounded transition-colors cursor-pointer"
-                    >
-                      Usar Operador
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Registration Notice Box */}

@@ -167,8 +167,8 @@ export const logoutUser = (): void => {
 };
 
 /**
- * Recovers password by finding user by username or corporate email,
- * and dispatching password recovery instructions to their corporate email.
+ * Localiza a conta para recuperação. NUNCA devolve a senha: sem servidor de
+ * e-mail, a redefinição é feita pelo administrador em Gerenciar Usuários.
  */
 export const recoverPassword = (
   identifier: string
@@ -176,7 +176,6 @@ export const recoverPassword = (
   success: boolean;
   email?: string;
   maskedEmail?: string;
-  password?: string;
   username?: string;
   name?: string;
   error?: string;
@@ -219,7 +218,6 @@ export const recoverPassword = (
     success: true,
     email: foundUser.email,
     maskedEmail,
-    password: foundUser.password,
     username: foundUser.username,
     name: foundUser.name,
   };
@@ -253,8 +251,8 @@ export const registerNewUser = (
     return { success: false, error: 'O login de usuário deve ter pelo menos 3 caracteres.' };
   }
 
-  if (!password || password.length < 4) {
-    return { success: false, error: 'A senha provisória deve ter pelo menos 4 caracteres.' };
+  if (!password || password.length < 8) {
+    return { success: false, error: 'A senha provisória deve ter pelo menos 8 caracteres.' };
   }
 
   const users = getStoredUsers();

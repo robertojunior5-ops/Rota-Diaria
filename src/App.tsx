@@ -50,7 +50,7 @@ import {
 
 export default function App() {
   const [apiKey] = useState<string>(
-    import.meta.env.VITE_GOOGLE_MAPS_API_KEY || 'AIzaSyDBvCizoZ4oWc9oe7VNBac_0u8K8jDS0t4'
+    import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
   );
 
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());

@@ -124,10 +124,10 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   };
 
   const handleSaveEdit = (user: UserAccount) => {
-    if (!editPasswordInput || editPasswordInput.trim().length < 4) {
+    if (!editPasswordInput || editPasswordInput.trim().length < 8) {
       setFeedback({
         type: 'error',
-        message: 'A nova senha deve ter pelo menos 4 caracteres.',
+        message: 'A nova senha deve ter pelo menos 8 caracteres.',
       });
       return;
     }
