@@ -1,0 +1,6 @@
+{
+  "name": "Rota do Dia - Gestão e Otimização de Rotas",
+  "description": "Sistema gerencial de despacho e otimização de rotas em tempo real com Google Maps para frotas e equipes de campo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
